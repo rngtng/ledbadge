@@ -50,8 +50,9 @@ The badge then also starts with it, until you go back to the name.
 
 ### A wide film on several badges
 
-Up to four badges side by side can show one film together. In the web app under
-**Film**, choose how many. Then send each badge its part: choose the part, connect
+Up to four badges can show one film together, side by side, stacked, or upright next
+to each other. In the web app under **Film**, choose how many and how they lie, and
+set the gap until lines go on straight from badge to badge. Then send each badge its part: choose the part, connect
 the badge, wait until it is saved, disconnect it and go on with the next.
 
 The badges find each other over Bluetooth and keep in step, also after they were

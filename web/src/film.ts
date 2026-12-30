@@ -1,5 +1,6 @@
 /** The film for the badge, see core/src/film.rs for the format. */
 
+import { LAYOUTS, type Layout } from "./clip.ts";
 import { HEIGHT, MAX_LEVEL, PIXELS, WIDTH } from "./panel.ts";
 import { MAX_FILM_BYTES } from "./protocol.ts";
 import { encodePictures } from "./simulator.ts";
@@ -16,7 +17,8 @@ export type Dithering = (typeof DITHERINGS)[number];
 
 export interface Film {
   dithering: Dithering;
-  /** One for each badge in a row, from left to right. */
+  layout: Layout;
+  /** One for each badge, from left to right or from top to bottom. */
   parts: Uint8Array[];
   /** The part that the display and the connected badge show, from 0. */
   place: number;
@@ -47,7 +49,7 @@ export function setFilm(next: Film | null): void {
     for (const byte of bytes) text += String.fromCharCode(byte);
     return btoa(text);
   });
-  save(KEY, { dithering: next.dithering, data, place: next.place });
+  save(KEY, { dithering: next.dithering, data, place: next.place, layout: next.layout });
 }
 
 /** Loads the saved film. If another tab saved it, this one stays with its part, because it may have another badge. */
@@ -66,10 +68,13 @@ function parseFilm(value: unknown): Film | null {
   const texts: unknown[] = Array.isArray(data) ? data : [data];
   if (!dithering || !texts.every((text) => typeof text === "string")) return null;
   const place = "place" in value && typeof value.place === "number" ? value.place : 0;
+  const layout = LAYOUTS.find((name) => "layout" in value && name === value.layout) ?? "Side by side";
   try {
     const parts = texts.map((text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0)));
     // Up to version 1.2, films had another layout.
-    return !parts[place] || parts.some((bytes) => bytes[1] === 0) ? null : { dithering, parts, place };
+    return !parts[place] || parts.some((bytes) => bytes[1] === 0)
+      ? null
+      : { dithering, layout, parts, place };
   } catch {
     return null;
   }

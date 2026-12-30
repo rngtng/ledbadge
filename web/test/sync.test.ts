@@ -138,7 +138,7 @@ test("a badge with another film behind its name leaves the parts of a wide film"
   await badge.setSettings({ brightness: 1, backdrop: 255 });
   change({ pages });
   const parts = [Uint8Array.of(40, 47, 0, 0, 0, 0, 0, 0), Uint8Array.of(40, 47, 0, 0, 1, 0, 0, 0)];
-  setFilm({ dithering: "Smooth", parts, place: 1 });
+  setFilm({ dithering: "Smooth", layout: "Side by side", parts, place: 1 });
   await connect(simulator, questions, false);
   disconnect();
   expect(film?.parts).toEqual(parts);

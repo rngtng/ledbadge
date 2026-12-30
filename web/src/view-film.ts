@@ -1,40 +1,56 @@
-import { type Clip, type Crop, openClip, renderClip, rowWidth } from "./clip.ts";
+import {
+  type Arrangement,
+  areaOf,
+  type Clip,
+  type Crop,
+  LAYOUTS,
+  type Layout,
+  ONE_BADGE,
+  openClip,
+  positionOf,
+  renderClip,
+} from "./clip.ts";
 import { button, choice, h, toast } from "./dom.ts";
-import { DITHERINGS, type Dithering, encodeRow, film, setFilm } from "./film.ts";
+import { DITHERINGS, type Dithering, encodeRow, type Frame, film, setFilm } from "./film.ts";
 import type { Leds } from "./leds.ts";
-import { HEIGHT, WIDTH } from "./panel.ts";
+import { WIDTH } from "./panel.ts";
 import { describeError } from "./protocol.ts";
 import { FILM } from "./scenes.ts";
 import { change, show, state } from "./state.ts";
 
 const OPEN_LABEL = "Open picture, GIF or video";
 const MAX_BADGES = 4;
+const MAX_GAP = 24;
 const DEFAULT_CROP: Crop = { zoom: 1, x: 0.5, y: 0.5, isInverted: false };
 
 /** What the film is made from. It is not saved, so after a reload only the finished film is left. */
 let clip: Clip | null = null;
 let crop = DEFAULT_CROP;
 let dithering: Dithering = "Smooth";
-/** How many badges side by side show the film, and which of them the display shows. */
-let badges = 1;
+/** The badges that show the film together, and which of them the display shows. */
+let arrangement = ONE_BADGE;
 let place = 0;
+/** The frames for each badge, for the overview. */
+let rendered: Frame[][] = [];
 
 /** `panel` is the large display, on which the user can move the picture. */
 export function filmView(panel: Leds): HTMLElement {
   dithering = film?.dithering ?? dithering;
-  badges = film?.parts.length ?? badges;
+  if (film) arrangement = { ...arrangement, badges: film.parts.length, layout: film.layout };
   place = film?.place ?? place;
   const settings = h("div", { className: "settings" });
 
   const showFilm = (): void => {
     // A part of a film makes no sense behind a name.
-    if (badges > 1 && state.backdrop === FILM) change({ backdrop: null });
+    if (arrangement.badges > 1 && state.backdrop === FILM) change({ backdrop: null });
     show(state.backdrop === FILM ? { name: true } : { scene: FILM });
   };
 
   const makeFilm = (): void => {
     if (!clip) return;
-    setFilm({ dithering, parts: encodeRow(renderClip(clip, crop, badges), dithering, clip.pace), place });
+    rendered = renderClip(clip, crop, arrangement);
+    const parts = encodeRow(rendered, dithering, clip.pace);
+    setFilm({ dithering, layout: arrangement.layout, parts, place });
     showFilm();
   };
 
@@ -43,13 +59,18 @@ export function filmView(panel: Leds): HTMLElement {
     showFilm();
   };
 
-  const setBadges = (count: number): void => {
-    badges = count;
-    place = Math.min(place, count - 1);
-    if (clip) crop.zoom = Math.max(crop.zoom, minZoom(clip));
+  /** `label` is the control that did it. It gets the focus back, because the settings are built anew. */
+  const arrange = (changes: Partial<Arrangement>, label: string): void => {
+    if (!clip) return;
+    arrangement = { ...arrangement, ...changes };
+    // One badge cannot be above another.
+    if (arrangement.badges === 1 && arrangement.layout === "Stacked") arrangement.layout = "Side by side";
+    place = Math.min(place, arrangement.badges - 1);
+    if (changes.layout) crop.zoom = startZoom(clip);
+    crop.zoom = Math.max(crop.zoom, minZoom(clip));
     makeFilm();
     renderSettings();
-    settings.querySelector<HTMLElement>('[aria-label="Badges side by side"] [aria-pressed="true"]')?.focus();
+    settings.querySelector<HTMLElement>(`[aria-label="${label}"] [aria-pressed="true"]`)?.focus();
   };
 
   const setPlace = (next: number): void => {
@@ -68,7 +89,7 @@ export function filmView(panel: Leds): HTMLElement {
       const opened = await openClip(file);
       if (!view.isConnected) return;
       clip = opened;
-      crop = { ...DEFAULT_CROP };
+      crop = { ...DEFAULT_CROP, zoom: startZoom(clip) };
       if (state.backdrop === FILM) change({ backdrop: null });
       makeFilm();
       renderSettings();
@@ -102,20 +123,13 @@ export function filmView(panel: Leds): HTMLElement {
             makeFilm();
           }),
         ),
-        row(
-          "Badges side by side",
-          choice(
-            "Badges side by side",
-            Array.from({ length: MAX_BADGES }, (_, i) => String(i + 1)),
-            badges - 1,
-            (index) => setBadges(index + 1),
-          ),
-        ),
+        ...layoutControls(arrange, makeFilm),
       );
+      if (arrangement.badges > 1 || arrangement.layout === "Upright") settings.append(overview(clip));
     }
-    if (badges > 1) {
+    if (arrangement.badges > 1) {
       settings.append(
-        row("This badge", choice("This badge", placeNames(badges), place, setPlace)),
+        row("This badge", choice("This badge", placeNames(arrangement), place, setPlace)),
         h(
           "p",
           { className: "note" },
@@ -179,10 +193,85 @@ export function filmView(panel: Leds): HTMLElement {
   return view;
 }
 
-/** From left to right, as seen by someone who looks at the badges. */
-function placeNames(count: number): string[] {
-  if (count === 2) return ["Left", "Right"];
-  return Array.from({ length: count }, (_, i) => (i === 0 ? "1, left" : String(i + 1)));
+/** As seen by someone who looks at the badges. */
+function placeNames({ badges, layout }: Arrangement): string[] {
+  const [first, last] = layout === "Stacked" ? ["Top", "Bottom"] : ["Left", "Right"];
+  return Array.from({ length: badges }, (_, i) =>
+    i === 0 ? first : i === badges - 1 ? last : String(i + 1),
+  );
+}
+
+function layoutControls(
+  arrange: (changes: Partial<Arrangement>, label: string) => void,
+  changed: () => void,
+): HTMLElement[] {
+  const { badges, layout, gap, top } = arrangement;
+  const layouts: readonly Layout[] = badges > 1 ? LAYOUTS : ["Side by side", "Upright"];
+  const layoutLabels = badges > 1 ? LAYOUTS : ["Lying", "Upright"];
+  const controls = [
+    row(
+      "Badges",
+      choice(
+        "Badges",
+        Array.from({ length: MAX_BADGES }, (_, i) => String(i + 1)),
+        badges - 1,
+        (index) => arrange({ badges: index + 1 }, "Badges"),
+      ),
+    ),
+    row(
+      "Layout",
+      choice("Layout", layoutLabels, layouts.indexOf(layout), (index) =>
+        arrange({ layout: layouts[index] ?? "Side by side" }, "Layout"),
+      ),
+    ),
+  ];
+  if (layout === "Upright") {
+    controls.push(
+      row(
+        "This end is up",
+        choice("This end is up", ["Left end", "Right end"], Number(top === "right"), (index) =>
+          arrange({ top: index === 0 ? "left" : "right" }, "This end is up"),
+        ),
+      ),
+    );
+  }
+  if (badges > 1) {
+    const input = h("input", { type: "range", min: "0", max: String(MAX_GAP), step: "1" });
+    input.valueAsNumber = gap;
+    const label = h("span", {}, `Gap: ${gap}`);
+    input.addEventListener("input", () => {
+      arrangement = { ...arrangement, gap: input.valueAsNumber };
+      label.textContent = `Gap: ${arrangement.gap}`;
+      changed();
+    });
+    controls.push(h("label", { className: "row" }, label, input));
+  }
+  return controls;
+}
+
+/** Plays the film on all badges as they lie. The large display shows only one of them, and that lying. */
+function overview({ pace }: Clip): HTMLElement {
+  const canvas = h("canvas", { className: "overview", role: "img", ariaLabel: "The film on all badges" });
+  const context = canvas.getContext("2d");
+  const draw = (now: number): void => {
+    if (!canvas.isConnected || !context) return;
+    const { width, height } = areaOf(arrangement);
+    if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+    const image = context.createImageData(width, height);
+    rendered.forEach((frames, badge) => {
+      const frame = frames[Math.floor(now / pace.frameMillis) % frames.length];
+      frame?.forEach((brightness, i) => {
+        const { x, y } = positionOf(i, badge, arrangement);
+        // What is dark still shows where the badges are.
+        const light = 40 + brightness * 215;
+        image.data.set([light, light, light, 255], (y * width + x) * 4);
+      });
+    });
+    context.putImageData(image, 0, 0);
+    requestAnimationFrame(draw);
+  };
+  requestAnimationFrame(draw);
+  return canvas;
 }
 
 function row(label: string, control: HTMLElement): HTMLElement {
@@ -191,7 +280,18 @@ function row(label: string, control: HTMLElement): HTMLElement {
 
 /** Shows the whole clip. */
 function minZoom(shown: Clip): number {
-  return Math.min((HEIGHT * shown.width) / (rowWidth(badges) * shown.height), 1);
+  return Math.min(coverZoom(shown), 1);
+}
+
+/** At this zoom, the clip is as high as the area of all panels. */
+function coverZoom(shown: Clip): number {
+  const { width, height } = areaOf(arrangement);
+  return (height * shown.width) / (width * shown.height);
+}
+
+/** The full width of the clip. On narrow upright badges, that would leave most of them dark. */
+function startZoom(shown: Clip): number {
+  return arrangement.layout === "Upright" ? Math.max(coverZoom(shown), 1) : 1;
 }
 
 function cropControls(shown: Clip, changed: () => void): HTMLElement[] {
@@ -205,8 +305,8 @@ function cropControls(shown: Clip, changed: () => void): HTMLElement[] {
     return h("label", { className: "row" }, h("span", {}, label), input);
   };
   return [
-    // From the whole clip up to a sixth of its width.
-    slider("Size", Math.log(minZoom(shown)), Math.log(6), Math.log(crop.zoom), (value) => {
+    // From the whole clip up to a sixth of what fills the panels.
+    slider("Size", Math.log(minZoom(shown)), Math.log(6 * startZoom(shown)), Math.log(crop.zoom), (value) => {
       crop.zoom = Math.exp(value);
     }),
     slider("Height", 0, 1, crop.y, (value) => {
@@ -233,13 +333,18 @@ function addDragging(
   let last: { x: number; y: number } | null = null;
   const move = (event: PointerEvent): void => {
     if (!last || !clip) return;
-    const width = rowWidth(badges);
+    const { width, height } = areaOf(arrangement);
     const step = clip.width / (width * crop.zoom);
     const clipPerScreenPixel = (WIDTH * step) / canvas.getBoundingClientRect().width;
     const moved = (from: number, by: number, room: number): number =>
       Math.abs(room) < 1 ? from : Math.min(Math.max(from - (by * clipPerScreenPixel) / room, 0), 1);
-    crop.x = moved(crop.x, event.clientX - last.x, clip.width - width * step);
-    crop.y = moved(crop.y, event.clientY - last.y, clip.height - HEIGHT * step);
+    let [right, down] = [event.clientX - last.x, event.clientY - last.y];
+    // The display shows an upright badge lying.
+    if (arrangement.layout === "Upright") {
+      [right, down] = arrangement.top === "left" ? [-down, right] : [down, -right];
+    }
+    crop.x = moved(crop.x, right, clip.width - width * step);
+    crop.y = moved(crop.y, down, clip.height - height * step);
     last = { x: event.clientX, y: event.clientY };
     changed();
   };
