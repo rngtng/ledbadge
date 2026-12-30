@@ -16,11 +16,19 @@ export type Dithering = (typeof DITHERINGS)[number];
 
 export interface Film {
   dithering: Dithering;
-  bytes: Uint8Array;
+  /** One for each badge in a row, from left to right. */
+  parts: Uint8Array[];
+  /** The part that the display and the connected badge show, from 0. */
+  place: number;
 }
 
 const KEY = "film";
 export let film: Film | null = null;
+
+/** The film for the display and the connected badge. */
+export function filmBytes(): Uint8Array | null {
+  return film?.parts[film.place] ?? null;
+}
 
 /** Does not call the change listeners. The caller goes on to change what is shown, which does. */
 export function setFilm(next: Film | null): void {
@@ -29,9 +37,12 @@ export function setFilm(next: Film | null): void {
     save(KEY, null);
     return;
   }
-  let text = "";
-  for (const byte of next.bytes) text += String.fromCharCode(byte);
-  save(KEY, { dithering: next.dithering, data: btoa(text) });
+  const data = next.parts.map((bytes) => {
+    let text = "";
+    for (const byte of bytes) text += String.fromCharCode(byte);
+    return btoa(text);
+  });
+  save(KEY, { dithering: next.dithering, data, place: next.place });
 }
 
 export function restoreFilm(): void {
@@ -42,11 +53,14 @@ function parseFilm(value: unknown): Film | null {
   if (typeof value !== "object" || value === null || !("dithering" in value && "data" in value)) return null;
   const { data } = value;
   const dithering = DITHERINGS.find((name) => name === value.dithering);
-  if (!dithering || typeof data !== "string") return null;
+  // Up to version 1.4, a film had only one part.
+  const texts: unknown[] = Array.isArray(data) ? data : [data];
+  if (!dithering || !texts.every((text) => typeof text === "string")) return null;
+  const place = "place" in value && typeof value.place === "number" ? value.place : 0;
   try {
-    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    const parts = texts.map((text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0)));
     // Up to version 1.2, films had another layout.
-    return bytes[1] === 0 ? null : { dithering, bytes };
+    return !parts[place] || parts.some((bytes) => bytes[1] === 0) ? null : { dithering, parts, place };
   } catch {
     return null;
   }
@@ -68,6 +82,7 @@ export function encodeFilm(
   frames: readonly Frame[],
   dithering: Dithering,
   { frameMillis, blends }: Pace,
+  isPart = false,
 ): Uint8Array {
   const pictures = new Uint8Array(frames.length * PIXELS);
   frames.forEach((frame, n) => {
@@ -78,7 +93,31 @@ export function encodeFilm(
     }
   });
   const max = dithering === "Smooth" ? MAX_LEVEL : 1;
-  return encodePictures(pictures, frameMillis, max, blends, MAX_FILM_BYTES);
+  return encodePictures(pictures, frameMillis, max, blends, isPart, MAX_FILM_BYTES);
+}
+
+/**
+ * Encodes a wide film, given as the frames for each badge in the row. The badges keep in
+ * step only if all parts have the same number of frames.
+ */
+export function encodeRow(
+  row: readonly (readonly Frame[])[],
+  dithering: Dithering,
+  pace: Pace,
+): Uint8Array[] {
+  const encode = (count?: number): Uint8Array[] =>
+    row.map((frames) => encodeFilm(frames.slice(0, count), dithering, pace, row.length > 1));
+  let parts = encode();
+  for (;;) {
+    const counts = parts.map(frameCount);
+    const fewest = Math.min(...counts);
+    if (counts.every((count) => count === fewest)) return parts;
+    parts = encode(fewest);
+  }
+}
+
+function frameCount(bytes: Uint8Array): number {
+  return (bytes[2] ?? 0) + (bytes[3] ?? 0) * 256;
 }
 
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];

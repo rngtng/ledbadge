@@ -1,7 +1,7 @@
 /** Lists of choices, each with a simulated badge that shows what it does. */
 
 import { button, h } from "./dom.ts";
-import { film } from "./film.ts";
+import { filmBytes } from "./film.ts";
 import { Leds } from "./leds.ts";
 import { encodeName, type Page } from "./name.ts";
 import { type BadgeClient, StoredObject } from "./protocol.ts";
@@ -48,7 +48,8 @@ export function tileList(label: string, options: readonly Option[]): TileList {
 /** Makes a badge show `page` with a scene behind it. */
 export async function showPage(badge: BadgeClient, page: Page, scene: Scene | null): Promise<void> {
   const isPattern = typeof scene === "string";
-  if (scene === FILM && film) await badge.store(StoredObject.Film, film.bytes);
+  const bytes = filmBytes();
+  if (scene === FILM && bytes) await badge.store(StoredObject.Film, bytes);
   if (isPattern) await badge.store(StoredObject.Patterns, new TextEncoder().encode(scene));
   // This badge has only the one pattern, whose number is 1.
   await badge.setSettings({ brightness: 3, backdrop: isPattern ? 1 : (scene ?? 0) });

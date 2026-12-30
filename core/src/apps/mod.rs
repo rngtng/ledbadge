@@ -124,7 +124,11 @@ pub static ENTRIES: [Entry; 15] = [
     Entry::new("Off", |_| Screen::off()),
     Entry::new("More", |_| Screen::more()),
     Entry::new("Light", |_| Screen::Light(light::Light)),
-    Entry { title: "Film", open: |_| Screen::scene(FILM), is_empty: |platform| !film::exists(platform) },
+    Entry {
+        title: "Film",
+        open: |c| Screen::scene(c.platform, c.now, FILM),
+        is_empty: |platform| !film::exists(platform),
+    },
 ];
 
 /// What is needed in a hurry comes first. "Off" comes last, so that nobody opens it by
@@ -158,8 +162,8 @@ impl Screen {
 
     /// What the badge shows when it is switched on: the name, or the scene that was
     /// last chosen to stay alone.
-    pub fn start(scene: u8) -> Self {
-        if scene == NOTHING { Self::name() } else { Self::scene(scene) }
+    pub fn start(platform: &dyn Platform, now: u32, scene: u8) -> Self {
+        if scene == NOTHING { Self::name() } else { Self::scene(platform, now, scene) }
     }
 
     /// The scene for `start` that brings this screen back. `None` for what is only
@@ -168,12 +172,16 @@ impl Screen {
         match self {
             Self::Name(_) => Some(NOTHING),
             Self::Slideshow(slideshow) => slideshow.chosen(),
+            Self::Together(together) => together.scene(),
             _ => None,
         }
     }
 
-    /// Stays on one scene.
-    pub fn scene(number: u8) -> Self {
+    /// Stays on one scene. The part of a wide film runs in step with the other badges.
+    pub fn scene(platform: &dyn Platform, now: u32, number: u8) -> Self {
+        if number == FILM && film::is_part(platform) {
+            return Self::Together(together::Together::with_film(now));
+        }
         Self::Slideshow(slideshow::Slideshow::only(number))
     }
 
@@ -183,10 +191,10 @@ impl Screen {
     }
 
     /// Shows an object that was just stored.
-    pub fn showing(object: Object) -> Self {
+    pub fn showing(platform: &dyn Platform, now: u32, object: Object) -> Self {
         match object {
-            Object::Patterns => Self::scene(FIRST_PATTERN),
-            Object::Film => Self::scene(FILM),
+            Object::Patterns => Self::scene(platform, now, FIRST_PATTERN),
+            Object::Film => Self::scene(platform, now, FILM),
             _ => Self::name(),
         }
     }

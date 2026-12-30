@@ -11,7 +11,7 @@
  */
 
 import { isKnownName, mergePatterns, saveBaseline, settingsChanged } from "./baseline.ts";
-import { film, filmId, setFilm } from "./film.ts";
+import { filmBytes, filmId, setFilm } from "./film.ts";
 import { decodeName } from "./name.ts";
 import { BadgeClient, type Button, type Hello, StoredObject, type Transport } from "./protocol.ts";
 import { FILM, sceneOf } from "./scenes.ts";
@@ -133,7 +133,8 @@ async function mergeStored(stored: Stored, ask: Questions): Promise<void> {
  * replace the one on the badge.
  */
 function releaseFilm(onBadge: Known): void {
-  if (onBadge.backdrop === FILM && film && filmId(film.bytes.length, film.bytes) !== onBadge.film) {
+  const bytes = filmBytes();
+  if (onBadge.backdrop === FILM && bytes && filmId(bytes.length, bytes) !== onBadge.film) {
     setFilm(null);
   }
 }

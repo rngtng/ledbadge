@@ -1,5 +1,7 @@
 use crate::rig::Rig;
-use badge_core::{Button, Levels, RadioMode, protocol::Command};
+use badge_core::storage::Object;
+use badge_core::{Button, HEIGHT, Levels, RadioMode, WIDTH, protocol::Command};
+use badge_film::{Settings, encode};
 
 const FRAME_MILLIS: u32 = 20;
 /// The position of the app in the menu.
@@ -82,4 +84,101 @@ fn badges_agree_on_the_time_of_the_one_that_was_there_first() {
     let times = crowd.rigs.iter().map(|rig| rig.board.beacon.unwrap().time);
     // The first one opened the app four seconds ago, and drew its first frame then.
     assert_eq!(times.collect::<Vec<_>>(), [4000; 3]);
+}
+
+const PICTURES: usize = 200;
+const PICTURE_MILLIS: u32 = 40;
+
+/// The part of a film for the badge at `place`. A bar runs through the row, a column
+/// with every picture, and starts again after two panels.
+fn part(place: usize) -> Vec<u8> {
+    let picture = |n: usize| {
+        let bar = (n % (2 * WIDTH)).checked_sub(place * WIDTH);
+        (0..WIDTH * HEIGHT).map(move |i| if Some(i / HEIGHT) == bar { 255 } else { 0 })
+    };
+    let pictures: Vec<u8> = (0..PICTURES).flat_map(picture).collect();
+    let settings = Settings { picture_millis: PICTURE_MILLIS as u8, max: 15, blends: false, is_part: true };
+    encode(&pictures, &settings, 0.001)
+}
+
+/// Where the bar is in the row. `None` if there is not exactly one.
+fn bar(frames: &[Levels]) -> Option<usize> {
+    let columns: Vec<_> = frames.iter().flatten().collect();
+    let mut lit = (0..columns.len()).filter(|&x| columns[x].iter().any(|&level| level > 0));
+    lit.next().filter(|_| lit.next().is_none())
+}
+
+/// Two badges that got their parts `pause` milliseconds after each other.
+fn pair_with_film(pause: u32) -> Crowd {
+    let mut crowd = Crowd { rigs: Vec::new() };
+    for place in 0..2 {
+        let mut rig = Rig::new();
+        rig.wait(1234 * place as u32);
+        rig.store(Object::Film, &part(place));
+        crowd.rigs.push(rig);
+        crowd.wait(pause);
+    }
+    crowd
+}
+
+#[test]
+fn a_wide_film_runs_from_badge_to_badge() {
+    // The second badge comes in the middle of the film and has to catch up.
+    let mut crowd = pair_with_film(5000);
+    let bars: Vec<_> = (0..1000).map(|_| bar(&crowd.frame()).expect("both show the same picture")).collect();
+    for x in 0..2 * WIDTH {
+        assert!(bars.contains(&x), "column {x}");
+    }
+    // It never goes back, except to begin again.
+    assert!(bars.windows(2).all(|pair| pair[1] == pair[0] || pair[1] == pair[0] + 1 || pair[1] == 0));
+}
+
+#[test]
+fn a_badge_catches_up_with_the_film_soon() {
+    let mut crowd = pair_with_film(6000);
+    crowd.rigs[1].restart();
+    // The clock of a badge that starts again begins at 0.
+    let frames = (0..100).map(|_| bar(&crowd.frame()).is_some()).collect::<Vec<_>>();
+    let in_step = frames.iter().rposition(|&is_one| !is_one).map_or(0, |last| last + 1);
+    assert!(in_step < 80, "after {in_step} frames");
+}
+
+#[test]
+fn a_wave_runs_through_a_film_only_after_a_press() {
+    let mut crowd = pair_with_film(1000);
+    assert!((0..200).all(|_| bar(&crowd.frame()).is_some()));
+    crowd.rigs[0].press(Button::Top);
+    assert!((0..200).any(|_| bar(&crowd.frame()).is_none()));
+}
+
+#[test]
+fn a_part_of_a_film_comes_back_after_a_restart() {
+    let mut crowd = pair_with_film(2000);
+    // Settings are saved after a while.
+    crowd.wait(4000);
+    let rig = &mut crowd.rigs[0];
+    rig.restart();
+    rig.wait(20);
+    assert_eq!(rig.board.radio, RadioMode::Together);
+}
+
+#[test]
+fn a_connected_phone_does_not_stop_the_film() {
+    let mut crowd = pair_with_film(1000);
+    let rig = &mut crowd.rigs[0];
+    rig.phone_connected(true);
+    let start = rig.now();
+    let lit = (0..400).filter(|n| rig.lit(start + n * FRAME_MILLIS) == HEIGHT).count();
+    assert!((100..400).contains(&lit), "{lit} frames with the bar");
+}
+
+#[test]
+fn only_parts_of_a_film_need_other_badges() {
+    let mut rig = Rig::new();
+    let mut film = part(0);
+    const IS_PART: u8 = 0x20;
+    film[1] &= !IS_PART;
+    rig.store(Object::Film, &film);
+    rig.wait(20);
+    assert_ne!(rig.board.radio, RadioMode::Together);
 }

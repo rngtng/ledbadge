@@ -4,7 +4,7 @@
  * What the buttons of the badge change is read in device.ts.
  */
 
-import { film, filmId } from "./film.ts";
+import { filmBytes, filmId } from "./film.ts";
 import { encodeName, type Page } from "./name.ts";
 import { type BadgeClient, Command, RefusedError, StoredObject } from "./protocol.ts";
 import { FILM } from "./scenes.ts";
@@ -50,7 +50,7 @@ export function desiredContent(pages: readonly Page[] = state.pages): Content {
     brightness: state.brightness,
     backdrop: typeof backdrop === "number" ? backdrop : state.patterns.indexOf(backdrop ?? "") + 1,
     showing,
-    film: usesFilm ? (film?.bytes ?? null) : null,
+    film: usesFilm ? filmBytes() : null,
   };
 }
 

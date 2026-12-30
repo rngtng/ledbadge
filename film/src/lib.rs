@@ -1,6 +1,6 @@
 //! Encodes films, see `core/src/film.rs` for the format.
 
-use badge_core::film::{BLENDS, Chance, HEADER, QUESTIONS, ask_for_pixel, begin_picture, set_pixel};
+use badge_core::film::{BLENDS, Chance, HEADER, IS_PART, QUESTIONS, ask_for_pixel, begin_picture, set_pixel};
 use badge_core::storage::crc32;
 use badge_core::{HEIGHT, Levels, WIDTH};
 
@@ -13,6 +13,8 @@ pub struct Settings {
     /// The highest level: 1 for black and white, up to 15.
     pub max: u8,
     pub blends: bool,
+    /// The pictures are one part of wider ones, see `IS_PART`.
+    pub is_part: bool,
 }
 
 /// Encodes pictures of `PIXELS` bytes each, column by column, as brightness from 0
@@ -90,8 +92,9 @@ pub fn encode(pictures: &[u8], settings: &Settings, thrift: f32) -> Vec<u8> {
     }
     let code = coder.finish();
     let blends = if settings.blends { BLENDS } else { 0 };
+    let is_part = if settings.is_part { IS_PART } else { 0 };
     let mut film = Vec::with_capacity(HEADER + code.len());
-    film.extend([settings.picture_millis, max | blends]);
+    film.extend([settings.picture_millis, max | blends | is_part]);
     film.extend((pictures.len() as u16).to_le_bytes());
     film.extend(crc32(&code).to_le_bytes());
     film.extend(code);

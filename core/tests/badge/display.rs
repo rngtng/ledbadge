@@ -44,7 +44,7 @@ fn a_film_runs_alone_and_behind_the_name() {
     let mut rig = Rig::new();
     // One column lights up, then the next one, then nothing changes.
     let picture = |lit: usize| [vec![255; lit * HEIGHT], vec![0; (WIDTH - lit) * HEIGHT]].concat();
-    let settings = Settings { picture_millis: 100, max: 1, blends: false };
+    let settings = Settings { picture_millis: 100, max: 1, blends: false, is_part: false };
     let film = encode_to_fit(&[picture(1), picture(2), picture(2)].concat(), &settings, 1000);
     rig.store(Object::Film, &film);
     let lit_columns = [0, 100, 200, 300].map(|now| rig.lit(now) / HEIGHT);

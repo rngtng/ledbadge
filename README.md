@@ -46,6 +46,19 @@ A press of the top button switches the badge on again. In the menu, the top butt
 goes to the next entry and the side button opens it. **Effects** there runs effects
 without the name: the top button goes to the next one, and the side button stays on it.
 
+### A wide film on several badges
+
+Up to four badges side by side can show one film together. In the web app under
+**Film**, choose how many. Then send each badge its part: choose the part, connect
+the badge, wait until it is saved, disconnect it and go on with the next.
+
+The badges find each other over Bluetooth and keep in step, also after they were
+switched off. For that, Bluetooth has to be on in **Phone**, and no phone or computer
+may be connected over it. A badge that plays its part cannot be found by phones. Hold
+its top button and open **Name** to connect again.
+
+**Group** in the menu shows other pictures that run from badge to badge.
+
 When the battery is low, the display gets darker. Updates need some charge or the
 cable.
 

@@ -1,6 +1,6 @@
-import { type Clip, type Crop, openClip, renderClip } from "./clip.ts";
+import { type Clip, type Crop, openClip, renderClip, rowWidth } from "./clip.ts";
 import { button, choice, h, toast } from "./dom.ts";
-import { DITHERINGS, type Dithering, encodeFilm, film, setFilm } from "./film.ts";
+import { DITHERINGS, type Dithering, encodeRow, film, setFilm } from "./film.ts";
 import type { Leds } from "./leds.ts";
 import { HEIGHT, WIDTH } from "./panel.ts";
 import { describeError } from "./protocol.ts";
@@ -8,28 +8,51 @@ import { FILM } from "./scenes.ts";
 import { change, show, state } from "./state.ts";
 
 const OPEN_LABEL = "Open picture, GIF or video";
+const MAX_BADGES = 4;
 const DEFAULT_CROP: Crop = { zoom: 1, x: 0.5, y: 0.5, isInverted: false };
 
 /** What the film is made from. It is not saved, so after a reload only the finished film is left. */
 let clip: Clip | null = null;
 let crop = DEFAULT_CROP;
 let dithering: Dithering = "Smooth";
+/** How many badges side by side show the film, and which of them the display shows. */
+let badges = 1;
+let place = 0;
 
 /** `panel` is the large display, on which the user can move the picture. */
 export function filmView(panel: Leds): HTMLElement {
   dithering = film?.dithering ?? dithering;
+  badges = film?.parts.length ?? badges;
+  place = film?.place ?? place;
   const settings = h("div", { className: "settings" });
 
   const showFilm = (): void => show(state.backdrop === FILM ? { name: true } : { scene: FILM });
 
   const makeFilm = (): void => {
     if (!clip) return;
-    setFilm({ dithering, bytes: encodeFilm(renderClip(clip, crop), dithering, clip.pace) });
+    setFilm({ dithering, parts: encodeRow(renderClip(clip, crop, badges), dithering, clip.pace), place });
     showFilm();
   };
 
   const setBehindName = (isBehind: boolean): void => {
     if (isBehind !== (state.backdrop === FILM)) change({ backdrop: isBehind ? FILM : null });
+    showFilm();
+  };
+
+  const setBadges = (count: number): void => {
+    badges = count;
+    place = Math.min(place, count - 1);
+    // A part of a film makes no sense behind a name.
+    if (count > 1 && state.backdrop === FILM) change({ backdrop: null });
+    makeFilm();
+    renderSettings();
+    settings.querySelector<HTMLElement>('[aria-label="Badges side by side"] [aria-pressed="true"]')?.focus();
+  };
+
+  const setPlace = (next: number): void => {
+    if (!film) return;
+    place = next;
+    setFilm({ ...film, place });
     showFilm();
   };
 
@@ -75,7 +98,27 @@ export function filmView(panel: Leds): HTMLElement {
             makeFilm();
           }),
         ),
+        row(
+          "Badges side by side",
+          choice(
+            "Badges side by side",
+            Array.from({ length: MAX_BADGES }, (_, i) => String(i + 1)),
+            badges - 1,
+            (index) => setBadges(index + 1),
+          ),
+        ),
       );
+    }
+    if (badges > 1) {
+      settings.append(
+        row("This badge", choice("This badge", placeNames(badges), place, setPlace)),
+        h(
+          "p",
+          { className: "note" },
+          "Every badge gets its own part. Choose the part, connect that badge and wait until it is saved. Then disconnect it and go on with the next one. Once no phone or computer is connected over Bluetooth, the badges find each other and play in step.",
+        ),
+      );
+      return;
     }
     settings.append(
       choice(
@@ -127,13 +170,19 @@ export function filmView(panel: Leds): HTMLElement {
   return view;
 }
 
+/** From left to right, as seen by someone who looks at the badges. */
+function placeNames(count: number): string[] {
+  if (count === 2) return ["Left", "Right"];
+  return Array.from({ length: count }, (_, i) => (i === 0 ? "1, left" : String(i + 1)));
+}
+
 function row(label: string, control: HTMLElement): HTMLElement {
   return h("div", { className: "row" }, h("span", {}, label), control);
 }
 
 function cropControls(shown: Clip, changed: () => void): HTMLElement[] {
   // From the whole clip up to a sixth of its width.
-  const minZoom = Math.min((HEIGHT * shown.width) / (WIDTH * shown.height), 1);
+  const minZoom = Math.min((HEIGHT * shown.width) / (rowWidth(badges) * shown.height), 1);
   const slider = (label: string, min: number, max: number, value: number, set: (value: number) => void) => {
     const input = h("input", { type: "range", min: String(min), max: String(max), step: "any" });
     input.valueAsNumber = value;
@@ -171,11 +220,12 @@ function addDragging(
   let last: { x: number; y: number } | null = null;
   const move = (event: PointerEvent): void => {
     if (!last || !clip) return;
-    const step = clip.width / (WIDTH * crop.zoom);
+    const width = rowWidth(badges);
+    const step = clip.width / (width * crop.zoom);
     const clipPerScreenPixel = (WIDTH * step) / canvas.getBoundingClientRect().width;
     const moved = (from: number, by: number, room: number): number =>
       Math.abs(room) < 1 ? from : Math.min(Math.max(from - (by * clipPerScreenPixel) / room, 0), 1);
-    crop.x = moved(crop.x, event.clientX - last.x, clip.width - WIDTH * step);
+    crop.x = moved(crop.x, event.clientX - last.x, clip.width - width * step);
     crop.y = moved(crop.y, event.clientY - last.y, clip.height - HEIGHT * step);
     last = { x: event.clientX, y: event.clientY };
     changed();

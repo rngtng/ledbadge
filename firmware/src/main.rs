@@ -28,7 +28,7 @@ extern "C" fn main() -> ! {
     loop {
         board.poll();
         if let Some(connected) = board.link_change() {
-            badge.bluetooth_connected(connected);
+            badge.bluetooth_connected(&mut board, connected);
         }
         while let Some((link, packet)) = board.receive() {
             if let Some(response) = badge.request(&mut board, link, &packet) {

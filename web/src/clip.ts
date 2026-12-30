@@ -13,6 +13,13 @@ const VIDEO: Pace = { frameMillis: 80, blends: true };
 const SAMPLES = 4;
 /** An exponent for the brightness. A film needs more contrast on LEDs than on a screen to look the same. */
 const CONTRAST = 1.4;
+/** Columns between the panels of two badges side by side, as `STRIDE` in core/src/apps/together.rs has them. */
+const GAP = 8;
+
+/** How many columns a row of badges has, with the gaps. */
+export function rowWidth(badges: number): number {
+  return badges * (WIDTH + GAP) - GAP;
+}
 
 /** A picture, GIF or video in shades of grey. */
 export interface Clip {
@@ -25,7 +32,7 @@ export interface Clip {
 
 /** The part of a clip that is shown. */
 export interface Crop {
-  /** At 1 the clip is as wide as the panel. */
+  /** At 1 the clip is as wide as the panel, or the row of them. */
   zoom: number;
   /** Where the panel lies on the clip, from 0 (left or top edge) to 1 (right or bottom edge). */
   x: number;
@@ -128,17 +135,35 @@ async function openVideo(file: File): Promise<Clip> {
   }
 }
 
-/** Renders the cropped clip for the panel and stretches its contrast to the full range. */
-export function renderClip(clip: Clip, crop: Crop): Frame[] {
-  const step = clip.width / (WIDTH * crop.zoom);
-  const left = (clip.width - WIDTH * step) * crop.x;
+/**
+ * Renders the cropped clip for a row of badges and stretches its contrast to the full range.
+ * Returns the frames for each badge. What lies in a gap is not shown.
+ */
+export function renderClip(clip: Clip, crop: Crop, badges = 1): Frame[][] {
+  const width = rowWidth(badges);
+  const frames = renderWide(clip, crop, width);
+  return Array.from({ length: badges }, (_, place) => {
+    const left = place * (WIDTH + GAP);
+    return frames.map((frame) =>
+      Float32Array.from(
+        { length: PIXELS },
+        (__, i) => frame[Math.floor(i / WIDTH) * width + left + (i % WIDTH)] ?? 0,
+      ),
+    );
+  });
+}
+
+function renderWide(clip: Clip, crop: Crop, width: number): Frame[] {
+  const pixels = width * HEIGHT;
+  const step = clip.width / (width * crop.zoom);
+  const left = (clip.width - width * step) * crop.x;
   const top = (clip.height - HEIGHT * step) * crop.y;
   // For each LED, where its samples lie in a frame. -1 is outside of the clip.
-  const samplesOf = Array.from({ length: PIXELS }, (_, i) =>
+  const samplesOf = Array.from({ length: pixels }, (_, i) =>
     Array.from({ length: SAMPLES ** 2 }, (__, sample) => {
-      const x = Math.floor(left + ((i % WIDTH) + ((sample % SAMPLES) + 0.5) / SAMPLES) * step);
+      const x = Math.floor(left + ((i % width) + ((sample % SAMPLES) + 0.5) / SAMPLES) * step);
       const y = Math.floor(
-        top + (Math.floor(i / WIDTH) + (Math.floor(sample / SAMPLES) + 0.5) / SAMPLES) * step,
+        top + (Math.floor(i / width) + (Math.floor(sample / SAMPLES) + 0.5) / SAMPLES) * step,
       );
       return x >= 0 && x < clip.width && y >= 0 && y < clip.height ? y * clip.width + x : -1;
     }),
@@ -170,5 +195,5 @@ export function renderClip(clip: Clip, crop: Crop): Frame[] {
       }),
     );
   }
-  return clip.frames.map((grey) => rendered.get(grey) ?? new Float32Array(PIXELS));
+  return clip.frames.map((grey) => rendered.get(grey) ?? new Float32Array(pixels));
 }
