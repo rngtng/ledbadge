@@ -13,12 +13,43 @@ const VIDEO: Pace = { frameMillis: 80, blends: true };
 const SAMPLES = 4;
 /** An exponent for the brightness. A film needs more contrast on LEDs than on a screen to look the same. */
 const CONTRAST = 1.4;
-/** Columns between the panels of two badges side by side, as `STRIDE` in core/src/apps/together.rs has them. */
-const GAP = 8;
 
-/** How many columns a row of badges has, with the gaps. */
-export function rowWidth(badges: number): number {
-  return badges * (WIDTH + GAP) - GAP;
+/** How the badges of a film lie: in a row, one above the other, or upright and next to each other. */
+export const LAYOUTS = ["Side by side", "Stacked", "Upright"] as const;
+export type Layout = (typeof LAYOUTS)[number];
+
+export interface Arrangement {
+  badges: number;
+  layout: Layout;
+  /** Pixels that would fit between two panels. */
+  gap: number;
+  /** Which end of a badge points up when it is upright. */
+  top: "left" | "right";
+}
+
+/** One badge, lying. The gap is the one that `STRIDE` in core/src/apps/together.rs has. */
+export const ONE_BADGE: Arrangement = { badges: 1, layout: "Side by side", gap: 8, top: "left" };
+
+/** The size of the picture on all badges together, with the gaps. */
+export function areaOf({ badges, layout, gap }: Arrangement): { width: number; height: number } {
+  const along = (side: number): number => badges * (side + gap) - gap;
+  if (layout === "Stacked") return { width: WIDTH, height: along(HEIGHT) };
+  if (layout === "Upright") return { width: along(HEIGHT), height: WIDTH };
+  return { width: along(WIDTH), height: HEIGHT };
+}
+
+/** Where pixel `i` of the badge at `place` lies in the picture. */
+export function positionOf(
+  i: number,
+  place: number,
+  { layout, gap, top }: Arrangement,
+): { x: number; y: number } {
+  const x = i % WIDTH;
+  const y = Math.floor(i / WIDTH);
+  if (layout === "Stacked") return { x, y: y + place * (HEIGHT + gap) };
+  if (layout === "Side by side") return { x: x + place * (WIDTH + gap), y };
+  const left = place * (HEIGHT + gap);
+  return top === "left" ? { x: left + HEIGHT - 1 - y, y: x } : { x: left + y, y: WIDTH - 1 - x };
 }
 
 /** A picture, GIF or video in shades of grey. */
@@ -32,7 +63,7 @@ export interface Clip {
 
 /** The part of a clip that is shown. */
 export interface Crop {
-  /** At 1 the clip is as wide as the panel, or the row of them. */
+  /** At 1 the clip is as wide as the area of all panels. */
   zoom: number;
   /** Where the panel lies on the clip, from 0 (left or top edge) to 1 (right or bottom edge). */
   x: number;
@@ -136,28 +167,26 @@ async function openVideo(file: File): Promise<Clip> {
 }
 
 /**
- * Renders the cropped clip for a row of badges and stretches its contrast to the full range.
+ * Renders the cropped clip for the badges and stretches its contrast to the full range.
  * Returns the frames for each badge. What lies in a gap is not shown.
  */
-export function renderClip(clip: Clip, crop: Crop, badges = 1): Frame[][] {
-  const width = rowWidth(badges);
-  const frames = renderWide(clip, crop, width);
-  return Array.from({ length: badges }, (_, place) => {
-    const left = place * (WIDTH + GAP);
-    return frames.map((frame) =>
-      Float32Array.from(
-        { length: PIXELS },
-        (__, i) => frame[Math.floor(i / WIDTH) * width + left + (i % WIDTH)] ?? 0,
-      ),
-    );
+export function renderClip(clip: Clip, crop: Crop, arrangement = ONE_BADGE): Frame[][] {
+  const area = areaOf(arrangement);
+  const frames = renderArea(clip, crop, area);
+  return Array.from({ length: arrangement.badges }, (_, place) => {
+    const sources = Array.from({ length: PIXELS }, (__, i) => {
+      const { x, y } = positionOf(i, place, arrangement);
+      return y * area.width + x;
+    });
+    return frames.map((frame) => Float32Array.from(sources, (at) => frame[at] ?? 0));
   });
 }
 
-function renderWide(clip: Clip, crop: Crop, width: number): Frame[] {
-  const pixels = width * HEIGHT;
+function renderArea(clip: Clip, crop: Crop, { width, height }: { width: number; height: number }): Frame[] {
+  const pixels = width * height;
   const step = clip.width / (width * crop.zoom);
   const left = (clip.width - width * step) * crop.x;
-  const top = (clip.height - HEIGHT * step) * crop.y;
+  const top = (clip.height - height * step) * crop.y;
   // For each LED, where its samples lie in a frame. -1 is outside of the clip.
   const samplesOf = Array.from({ length: pixels }, (_, i) =>
     Array.from({ length: SAMPLES ** 2 }, (__, sample) => {
