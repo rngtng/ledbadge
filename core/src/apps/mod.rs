@@ -225,6 +225,11 @@ impl Screen {
         matches!(self, Self::Off(_))
     }
 
+    /// Whether it plays a part of a wide film.
+    pub fn has_film_part(&self) -> bool {
+        matches!(self, Self::Together(together) if together.has_film())
+    }
+
     pub fn is_pairing(&self) -> bool {
         matches!(self, Self::Pair(_))
     }

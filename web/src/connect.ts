@@ -2,6 +2,7 @@
 
 import { connect, connection, disconnect, onConnection, type Questions, screen } from "./device.ts";
 import { button, byId, h, toast } from "./dom.ts";
+import { isWide } from "./film.ts";
 import { Leds, still, toLight } from "./leds.ts";
 import { decodeName, encodeName, type Page, pictureOf } from "./name.ts";
 import { PIXELS } from "./panel.ts";
@@ -224,6 +225,8 @@ function showConnected(): void {
       { className: "actions" },
       button("Continue in the editor", "primary", () => {
         dialog.close();
+        // The parts of a wide film are sent from where the user is.
+        if (location.hash === "#film" && isWide()) return;
         if (location.hash !== "#name") location.hash = "name";
       }),
     ),

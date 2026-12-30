@@ -26,7 +26,11 @@ export function filmView(panel: Leds): HTMLElement {
   place = film?.place ?? place;
   const settings = h("div", { className: "settings" });
 
-  const showFilm = (): void => show(state.backdrop === FILM ? { name: true } : { scene: FILM });
+  const showFilm = (): void => {
+    // A part of a film makes no sense behind a name.
+    if (badges > 1 && state.backdrop === FILM) change({ backdrop: null });
+    show(state.backdrop === FILM ? { name: true } : { scene: FILM });
+  };
 
   const makeFilm = (): void => {
     if (!clip) return;
@@ -42,8 +46,7 @@ export function filmView(panel: Leds): HTMLElement {
   const setBadges = (count: number): void => {
     badges = count;
     place = Math.min(place, count - 1);
-    // A part of a film makes no sense behind a name.
-    if (count > 1 && state.backdrop === FILM) change({ backdrop: null });
+    if (clip) crop.zoom = Math.max(crop.zoom, minZoom(clip));
     makeFilm();
     renderSettings();
     settings.querySelector<HTMLElement>('[aria-label="Badges side by side"] [aria-pressed="true"]')?.focus();
@@ -186,9 +189,12 @@ function row(label: string, control: HTMLElement): HTMLElement {
   return h("div", { className: "row" }, h("span", {}, label), control);
 }
 
+/** Shows the whole clip. */
+function minZoom(shown: Clip): number {
+  return Math.min((HEIGHT * shown.width) / (rowWidth(badges) * shown.height), 1);
+}
+
 function cropControls(shown: Clip, changed: () => void): HTMLElement[] {
-  // From the whole clip up to a sixth of its width.
-  const minZoom = Math.min((HEIGHT * shown.width) / (rowWidth(badges) * shown.height), 1);
   const slider = (label: string, min: number, max: number, value: number, set: (value: number) => void) => {
     const input = h("input", { type: "range", min: String(min), max: String(max), step: "any" });
     input.valueAsNumber = value;
@@ -199,7 +205,8 @@ function cropControls(shown: Clip, changed: () => void): HTMLElement[] {
     return h("label", { className: "row" }, h("span", {}, label), input);
   };
   return [
-    slider("Size", Math.log(minZoom), Math.log(6), Math.log(crop.zoom), (value) => {
+    // From the whole clip up to a sixth of its width.
+    slider("Size", Math.log(minZoom(shown)), Math.log(6), Math.log(crop.zoom), (value) => {
       crop.zoom = Math.exp(value);
     }),
     slider("Height", 0, 1, crop.y, (value) => {

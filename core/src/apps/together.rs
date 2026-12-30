@@ -80,6 +80,10 @@ impl Together {
         Self { film: Some(Film::new(Source::Stored)), is_kept, ..Self::new(now) }
     }
 
+    pub fn has_film(&self) -> bool {
+        self.film.is_some()
+    }
+
     /// The scene that the user keeps, if this is one. See `Screen::start_scene`.
     pub fn kept_scene(&self) -> Option<u8> {
         self.is_kept.then_some(FILM)

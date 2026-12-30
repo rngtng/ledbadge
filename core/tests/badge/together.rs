@@ -190,3 +190,43 @@ fn only_parts_of_a_film_need_other_badges() {
     rig.wait(20);
     assert_ne!(rig.board.radio, RadioMode::Together);
 }
+
+#[test]
+fn a_phone_can_come_back_for_a_while_after_the_link_broke() {
+    let mut crowd = pair_with_film(1000);
+    let rig = &mut crowd.rigs[0];
+    rig.phone_connected(true);
+    rig.wait(1000);
+    rig.phone_connected(false);
+    rig.wait(20);
+    assert_eq!(rig.board.radio, RadioMode::Paired);
+    rig.wait(16_000);
+    assert_eq!(rig.board.radio, RadioMode::Together);
+}
+
+#[test]
+fn a_part_that_is_chosen_among_the_effects_needs_other_badges() {
+    const FILM: u8 = 255;
+    let mut rig = Rig::new();
+    rig.store(Object::Film, &part(0));
+    rig.press(Button::TopLong);
+    // The slideshow. Its effects come first, then Bad Apple and the film.
+    rig.usb(Command::Open, &[2]);
+    for _ in 0..=badge_core::EFFECTS.len() {
+        rig.wait(20);
+        rig.press(Button::Top);
+    }
+    // Effects that use the name are left out, so the film may come sooner.
+    for _ in 0..badge_core::EFFECTS.len() + 2 {
+        rig.press(Button::Side);
+        rig.wait(20);
+        if rig.usb(Command::GetSettings, &[])[5] == FILM {
+            assert_eq!(rig.board.radio, RadioMode::Together);
+            return;
+        }
+        rig.press(Button::Side);
+        rig.press(Button::Top);
+        rig.wait(20);
+    }
+    panic!("the film does not come");
+}

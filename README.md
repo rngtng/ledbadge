@@ -56,8 +56,9 @@ the badge, wait until it is saved, disconnect it and go on with the next.
 
 The badges find each other over Bluetooth and keep in step, also after they were
 switched off. For that, Bluetooth has to be on in **Phone**, and no phone or computer
-may be connected over it. A badge that plays its part cannot be found by phones. Hold
-its top button and open **Name** to connect again.
+may be connected over it. After a phone disconnects, the badge waits a quarter of a
+minute for it. Otherwise, phones cannot find a badge that plays its part, also not
+after an update over Bluetooth. Hold its top button and open **Name** to connect.
 
 **Group** in the menu shows other pictures that run from badge to badge.
 

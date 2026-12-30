@@ -1,6 +1,6 @@
 import { connection, onConnection, press, screen } from "./device.ts";
 import { button, choice, h, toast } from "./dom.ts";
-import { film, filmBytes } from "./film.ts";
+import { film, filmBytes, isWide } from "./film.ts";
 import { type Leds, toLight } from "./leds.ts";
 import { DEFAULT_PAGE, encodeName } from "./name.ts";
 import { Button, type FormulaError, MAX_FORMULA_BYTES, MenuEntry, StoredObject } from "./protocol.ts";
@@ -153,7 +153,7 @@ export function effectsView(panel: Leds, builtIn: readonly string[]): HTMLElemen
         tileList("Effects", [
           ...(isBehind ? [sceneOption("None", null), sceneOption("All in turn", ALL_IN_TURN)] : []),
           ...effects.map((effect) => sceneOption(effect.title, effect.scene)),
-          ...(film ? [sceneOption("Your film", FILM)] : []),
+          ...(film && !(isBehind && isWide()) ? [sceneOption("Your film", FILM)] : []),
         ]).element,
       ),
       h(
