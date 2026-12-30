@@ -4,12 +4,17 @@
 //! shows the part at its own place. There is no leader: whoever hears a clock that
 //! is ahead takes it over, so the badge that has been here longest sets the time.
 //! The places follow the order in which the badges joined, from left to right.
+//!
+//! They can also show a wide film. Each badge stores the part for its place, see
+//! `film::IS_PART`, so the order does not matter for the film.
 
 use super::{App, Context, Press, Screen};
 use crate::canvas::{BRIGHT, Canvas, FULL, HEIGHT, WIDTH, scale_light};
 use crate::effect::cycle;
+use crate::film::{Film, Source};
 use crate::math::{ONE, fixed, hypot, mul, sin};
-use crate::platform::Beacon;
+use crate::platform::{Beacon, Overlay};
+use crate::scene::{FILM, NOTHING};
 
 /// From one badge to the next, with the gap between two panels.
 const STRIDE: i32 = WIDTH as i32 + 8;
@@ -21,6 +26,8 @@ const IN_STEP_MILLIS: i32 = 50;
 const ROUNDING_MILLIS: i32 = 1;
 const FORGET_MILLIS: u32 = 3000;
 const TURN_MILLIS: u32 = 20_000;
+/// Before every wave that is still on its way.
+const LONG_AGO: u32 = u32::MAX / 2;
 
 /// What a badge tells about itself, in the time of the common clock.
 #[derive(Clone, Copy)]
@@ -58,11 +65,24 @@ pub struct Together {
     /// `None` until the next frame, which gives the badge the place at the right end.
     own: Option<Member>,
     others: [Option<Other>; MAX_OTHERS],
+    /// The part of a wide film, instead of the pictures below.
+    film: Option<Film>,
+    /// Whether the badge starts with the film.
+    is_kept: bool,
 }
 
 impl Together {
     pub fn new(now: u32) -> Self {
-        Self { ahead: now.wrapping_neg(), own: None, others: [None; MAX_OTHERS] }
+        Self { ahead: now.wrapping_neg(), own: None, others: [None; MAX_OTHERS], film: None, is_kept: false }
+    }
+
+    pub fn with_film(now: u32, is_kept: bool) -> Self {
+        Self { film: Some(Film::new(Source::Stored)), is_kept, ..Self::new(now) }
+    }
+
+    /// The scene that the user keeps, if this is one. See `Screen::start_scene`.
+    pub fn kept_scene(&self) -> Option<u8> {
+        self.is_kept.then_some(FILM)
     }
 
     fn members(&self) -> impl Iterator<Item = Member> {
@@ -77,8 +97,9 @@ impl Together {
 
 impl App for Together {
     fn draw(&mut self, context: &mut Context) {
-        // The radio cannot send beacons during a connection.
-        if context.settings.is_bluetooth_off || context.is_phone_connected {
+        // The radio cannot send beacons during a connection. A film goes on by the badge's
+        // own clock, so that whoever sends it sees it.
+        if context.settings.is_bluetooth_off || context.is_phone_connected && self.film.is_none() {
             let text = if context.settings.is_bluetooth_off { "BT off" } else { "In use" };
             context.canvas.text_centered(text, 2, FULL);
             return;
@@ -90,26 +111,38 @@ impl App for Together {
         let own = *self.own.get_or_insert_with(|| {
             // Badges that hear the same beacon can join in the same frame.
             let joined_at = time.wrapping_add((context.platform.random() >> 8) % 20);
-            Member { joined_at, waved_at: time }
+            // It says hello with a wave, but does not disturb a film.
+            let waved_at = if self.film.is_some() { time.wrapping_sub(LONG_AGO) } else { time };
+            Member { joined_at, waved_at }
         });
         context.platform.set_beacon(Beacon { time, data: own.to_bytes() });
 
         let badges = self.members().count() as i32;
         let left = self.left_edge(own);
         let canvas = &mut *context.canvas;
-        match time / TURN_MILLIS % 3 {
-            0 => comet(canvas, time, left, badges),
-            1 => train(canvas, time, left, badges),
-            _ => sea(canvas, time, left),
+        match (&mut self.film, time / TURN_MILLIS % 3) {
+            (Some(film), _) => {
+                context.platform.load(Overlay::Film);
+                film.draw_at(context.platform, canvas, time);
+            }
+            (None, 0) => comet(canvas, time, left, badges),
+            (None, 1) => train(canvas, time, left, badges),
+            (None, _) => sea(canvas, time, left),
         }
         for member in self.members() {
             wave(canvas, time.wrapping_sub(member.waved_at), self.left_edge(member) - left);
         }
     }
 
-    /// Top: send a wave through the row. Side: go to its right end.
+    /// Top: send a wave through the row. Side: go to its right end,
+    /// or keep the film, or no longer.
     fn press(&mut self, context: &mut Context, press: Press) -> Option<Screen> {
-        if press == Press::Side {
+        if press == Press::Side && self.film.is_some() {
+            self.is_kept = !self.is_kept;
+            if !self.is_kept {
+                context.settings.start_scene = NOTHING;
+            }
+        } else if press == Press::Side {
             self.own = None;
         } else if let Some(own) = &mut self.own {
             own.waved_at = context.now.wrapping_add(self.ahead);

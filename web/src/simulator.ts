@@ -13,7 +13,7 @@ interface Exports {
   sense(id: number, x: number, y: number, isStroke: boolean): void;
   effect_titles(): number;
   film(pictures: number): number;
-  encode_film(pictureMillis: number, max: number, blends: boolean, room: number): number;
+  encode_film(pictureMillis: number, max: number, blends: boolean, isPart: boolean, room: number): number;
 }
 
 // All badges share one instance, because browsers reserve gigabytes of address
@@ -60,18 +60,19 @@ export class Simulator implements Transport {
 
 /**
  * Encodes pictures for the badge. Each has one byte per pixel, column by column. `max` is the highest level that a
- * pixel can have, and `blends` fades from each picture to the next.
+ * pixel can have, `blends` fades from each picture to the next, and `isPart` marks a part of a wide film.
  */
 export function encodePictures(
   pictures: Uint8Array,
   pictureMillis: number,
   max: number,
   blends: boolean,
+  isPart: boolean,
   room: number,
 ): Uint8Array {
   const buffer = core.film(pictures.length / PIXELS);
   new Uint8Array(core.memory.buffer, buffer, pictures.length).set(pictures);
-  const film = core.encode_film(pictureMillis, max, blends, room);
+  const film = core.encode_film(pictureMillis, max, blends, isPart, room);
   return bytesAt(film).slice();
 }
 

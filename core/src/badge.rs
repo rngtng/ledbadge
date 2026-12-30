@@ -62,7 +62,7 @@ impl Badge {
         }
         Self {
             canvas: Canvas::EMPTY,
-            screen: Screen::start(settings.start_scene),
+            screen: Screen::start(platform, 0, settings.start_scene),
             now: 0,
             pressed_at: 0,
             settings,
@@ -97,7 +97,7 @@ impl Badge {
             self.show(screen);
         }
         if self.screen.is_menu() && now.wrapping_sub(self.pressed_at) > MENU_MILLIS {
-            self.show(Screen::start(self.settings.start_scene));
+            self.show(Screen::start(platform, now, self.settings.start_scene));
         }
         if matches!(self.screen, Screen::Name(_)) {
             self.menu_places = [0; 2];
@@ -182,12 +182,12 @@ impl Badge {
     }
 
     /// Reports that a paired phone has connected or disconnected.
-    pub fn bluetooth_connected(&mut self, connected: bool) {
+    pub fn bluetooth_connected(&mut self, platform: &mut dyn Platform, connected: bool) {
         self.is_phone_connected = connected;
         if !connected {
             self.uploads.phone_disconnected();
         } else if self.screen.is_pairing() {
-            self.show(Screen::start(self.settings.start_scene));
+            self.show(Screen::start(platform, self.now, self.settings.start_scene));
             let _ = self.message.show("Paired", self.now);
         }
     }
@@ -226,7 +226,7 @@ impl Badge {
     ) -> Option<()> {
         match command {
             Command::Hello => self.describe(platform, response),
-            Command::Scene => self.show(Screen::scene(*body.first()?)),
+            Command::Scene => self.show(Screen::scene(platform, self.now, *body.first()?)),
             Command::SetTime => {
                 let millis = u64::from_le_bytes(bytes_at(body, 0)?);
                 if millis >= CLOCK_END_MILLIS {
@@ -275,7 +275,7 @@ impl Badge {
                     self.settings.start_scene = NOTHING;
                 }
                 if object != Object::Firmware {
-                    self.show(Screen::showing(object));
+                    self.show(Screen::showing(platform, self.now, object));
                 }
             }
             Command::Try => return self.try_formula(body, response),

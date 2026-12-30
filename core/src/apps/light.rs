@@ -12,7 +12,7 @@ impl App for Light {
 
     fn press(&mut self, context: &mut Context, press: Press) -> Option<Screen> {
         if press == Press::Side {
-            return Some(Screen::start(context.settings.start_scene));
+            return Some(Screen::start(context.platform, context.now, context.settings.start_scene));
         }
         context.settings.next_brightness();
         None

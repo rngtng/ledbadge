@@ -131,12 +131,12 @@ impl Entry {
             Self::Radio => ("Radio", |_| Screen::Scanner(scanner::Scanner::new())),
             Self::Battery => ("Battery", |_| Screen::info()),
             Self::Apps => ("Apps", |c| Screen::Slideshow(slideshow::Slideshow::of_apps(c.platform))),
-            Self::BadApple => ("Bad Apple", |_| Screen::scene(BAD_APPLE)),
+            Self::BadApple => ("Bad Apple", |c| Screen::scene(c.platform, c.now, BAD_APPLE)),
             Self::Group => ("Group", |c| Screen::Together(together::Together::new(c.now))),
             Self::Off => ("Off", |_| Screen::off()),
             Self::More => ("More", |_| Screen::more()),
             Self::Light => ("Light", |_| Screen::Light(light::Light)),
-            Self::Film => ("Film", |_| Screen::scene(FILM)),
+            Self::Film => ("Film", |c| Screen::scene(c.platform, c.now, FILM)),
         }
     }
 
@@ -169,8 +169,14 @@ impl Screen {
 
     /// What the badge shows when it is switched on: the name, or the scene that the
     /// user keeps in its place with the side button.
-    pub fn start(scene: u8) -> Self {
-        if scene == NOTHING { Self::name() } else { Self::Slideshow(slideshow::Slideshow::kept(scene)) }
+    pub fn start(platform: &dyn Platform, now: u32, scene: u8) -> Self {
+        if scene == NOTHING {
+            Self::name()
+        } else if scene == FILM && film::is_part(platform) {
+            Self::Together(together::Together::with_film(now, true))
+        } else {
+            Self::Slideshow(slideshow::Slideshow::kept(scene))
+        }
     }
 
     /// The scene for `start` that brings this screen back. `None` for what is only
@@ -179,12 +185,17 @@ impl Screen {
         match self {
             Self::Name(_) => Some(NOTHING),
             Self::Slideshow(slideshow) => slideshow.kept_scene(),
+            Self::Together(together) => together.kept_scene(),
             _ => None,
         }
     }
 
-    /// Shows one scene, until the user keeps it or goes elsewhere.
-    pub fn scene(number: u8) -> Self {
+    /// Shows one scene, until the user keeps it or goes elsewhere. The part of a wide
+    /// film runs in step with the other badges.
+    pub fn scene(platform: &dyn Platform, now: u32, number: u8) -> Self {
+        if number == FILM && film::is_part(platform) {
+            return Self::Together(together::Together::with_film(now, false));
+        }
         Self::Slideshow(slideshow::Slideshow::visiting(number))
     }
 
@@ -194,10 +205,10 @@ impl Screen {
     }
 
     /// Shows an object that was just stored.
-    pub fn showing(object: Object) -> Self {
+    pub fn showing(platform: &dyn Platform, now: u32, object: Object) -> Self {
         match object {
-            Object::Patterns => Self::scene(FIRST_PATTERN),
-            Object::Film => Self::scene(FILM),
+            Object::Patterns => Self::scene(platform, now, FIRST_PATTERN),
+            Object::Film => Self::scene(platform, now, FILM),
             _ => Self::name(),
         }
     }

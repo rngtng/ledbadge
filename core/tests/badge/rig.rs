@@ -169,7 +169,7 @@ impl Rig {
     }
 
     pub fn phone_connected(&mut self, connected: bool) {
-        self.badge.bluetooth_connected(connected);
+        self.badge.bluetooth_connected(&mut self.board, connected);
     }
 
     /// Returns the status and the body of the response.

@@ -1,7 +1,7 @@
 //! Films: pictures that follow each other, from a video or a GIF.
 //!
-//! Layout: milliseconds per picture (1 byte), the highest level of a pixel and
-//! `BLENDS` (1), number of pictures (2), CRC-32 of the rest, by which the web app
+//! Layout: milliseconds per picture (1 byte), the highest level of a pixel with
+//! `BLENDS` and `IS_PART` (1), number of pictures (2), CRC-32 of the rest, by which the web app
 //! recognizes its film (4), then the pictures as one arithmetic code.
 //!
 //! A pixel is a series of yes-or-no questions, see `ask_for_pixel`. How likely a
@@ -16,6 +16,11 @@ use crate::storage::Object;
 pub const HEADER: usize = 8;
 /// In the second byte: fade from each picture to the next.
 pub const BLENDS: u8 = 0x10;
+/// In the second byte: the film is one part of a wide one, whose other parts are on the
+/// badges beside this one. All parts have the same number of pictures and the same pace.
+pub const IS_PART: u8 = 0x20;
+/// How many pictures a frame may take to catch up with the other badges.
+const CATCH_UP: u32 = 3;
 /// The number of different questions.
 pub const QUESTIONS: usize = CHANGED + 8 * 16;
 const CHANGED: usize = 256;
@@ -51,9 +56,19 @@ impl Source {
 /// Whether a film is stored. Up to version 1.2, films had another layout, with a 0
 /// in the second byte.
 pub fn exists(platform: &dyn Platform) -> bool {
+    stored_levels(platform) != 0
+}
+
+/// Whether the stored film is one part of a wide one.
+pub fn is_part(platform: &dyn Platform) -> bool {
+    stored_levels(platform) & IS_PART != 0
+}
+
+/// The second byte of the stored film, or 0 without one.
+fn stored_levels(platform: &dyn Platform) -> u8 {
     let mut start = [0; 2];
     Source::Stored.read(platform, 0, &mut start);
-    start[1] != 0
+    start[1]
 }
 
 /// Plays a film again and again. `Canvas::last` holds two pictures, the new one in
@@ -61,12 +76,15 @@ pub fn exists(platform: &dyn Platform) -> bool {
 pub struct Film {
     source: Source,
     code: Code,
+    pictures: u16,
     pictures_left: u16,
     picture_millis: u8,
     max: u8,
     blends: bool,
     /// When the new picture arrived.
     since: Option<u32>,
+    /// How often the film has run before, for `draw_at`.
+    turn: Option<u32>,
 }
 
 impl Film {
@@ -74,11 +92,13 @@ impl Film {
         Self {
             source,
             code: Code::default(),
+            pictures: 0,
             pictures_left: 0,
             picture_millis: 0,
             max: 1,
             blends: false,
             since: None,
+            turn: None,
         }
     }
 
@@ -96,22 +116,57 @@ impl Film {
             elapsed = if elapsed > millis + 200 { 0 } else { elapsed - millis };
             let is_first = self.since.is_none();
             self.since = Some(now.wrapping_sub(elapsed));
-            let ended = canvas.last;
-            let starts = self.pictures_left == 0;
-            if starts {
+            if self.pictures_left != 0 {
+                self.next_picture(platform, canvas);
+            } else if is_first {
                 self.start(platform, canvas);
-            }
-            self.pictures_left = self.pictures_left.saturating_sub(1);
-            self.next_picture(platform, canvas);
-            if starts && !is_first {
-                // The first picture is encoded as if a dark one came before it.
-                for (both, ended) in canvas.last.as_flattened_mut().iter_mut().zip(ended.as_flattened()) {
-                    *both = *both & 15 | ended << 4;
-                }
+                self.next_picture(platform, canvas);
+            } else {
+                self.start_again(platform, canvas);
             }
         }
-        let part = if self.blends { elapsed * 256 / u32::from(self.picture_millis.max(1)) } else { 256 };
-        self.show(canvas, part.min(256));
+        self.show(canvas, elapsed);
+    }
+
+    /// Draws what belongs to `time` on a clock that several badges share, so that all
+    /// of them show the same picture. A badge that comes later runs through the
+    /// pictures that it has missed, because each one builds on those before.
+    #[inline(never)]
+    pub fn draw_at(&mut self, platform: &dyn Platform, canvas: &mut Canvas, time: u32) {
+        if self.turn.is_none() {
+            self.start(platform, canvas);
+        }
+        let millis = u32::from(self.picture_millis);
+        let length = u32::from(self.pictures) * millis;
+        if length == 0 {
+            return;
+        }
+        let turn = time / length;
+        match self.turn.replace(turn) {
+            Some(before) if before == turn => {}
+            Some(before) if before.wrapping_add(1) == turn && self.pictures_left == 0 => {
+                self.start_again(platform, canvas);
+            }
+            _ => self.start(platform, canvas),
+        }
+        let position = time % length;
+        let wanted = position / millis + 1;
+        let missing = wanted.saturating_sub(u32::from(self.pictures - self.pictures_left));
+        for _ in 0..missing.min(CATCH_UP) {
+            self.next_picture(platform, canvas);
+        }
+        self.show(canvas, if missing > CATCH_UP { millis } else { position % millis });
+    }
+
+    /// Goes on from the last picture to the first.
+    fn start_again(&mut self, platform: &dyn Platform, canvas: &mut Canvas) {
+        let ended = canvas.last;
+        self.start(platform, canvas);
+        self.next_picture(platform, canvas);
+        // The first picture is encoded as if a dark one came before it.
+        for (both, ended) in canvas.last.as_flattened_mut().iter_mut().zip(ended.as_flattened()) {
+            *both = *both & 15 | ended << 4;
+        }
     }
 
     fn start(&mut self, platform: &dyn Platform, canvas: &mut Canvas) {
@@ -121,7 +176,8 @@ impl Film {
         self.picture_millis = millis;
         self.max = (levels % BLENDS).max(1);
         self.blends = levels & BLENDS != 0;
-        self.pictures_left = u16::from_le_bytes([low, high]);
+        self.pictures = u16::from_le_bytes([low, high]);
+        self.pictures_left = self.pictures;
         self.code = Code::start(self.source, platform);
         canvas.last = [[0; HEIGHT]; WIDTH];
         let [fast, slow] = &mut canvas.effect_memory;
@@ -130,6 +186,7 @@ impl Film {
     }
 
     fn next_picture(&mut self, platform: &dyn Platform, canvas: &mut Canvas) {
+        self.pictures_left = self.pictures_left.saturating_sub(1);
         let [fast, slow] = &mut canvas.effect_memory;
         begin_picture(&mut canvas.last);
         for x in 0..WIDTH {
@@ -147,8 +204,11 @@ impl Film {
         }
     }
 
-    /// Shows `part` / 256 of the new picture and the rest of the old one.
-    fn show(&self, canvas: &mut Canvas, part: u32) {
+    /// Shows the new picture, `elapsed` milliseconds after it arrived.
+    fn show(&self, canvas: &mut Canvas, elapsed: u32) {
+        // How much of 256 it has replaced of the old one.
+        let part = if self.blends { elapsed * 256 / u32::from(self.picture_millis.max(1)) } else { 256 };
+        let part = part.min(256);
         let max = u32::from(self.max);
         let shown = |level: u8| (u32::from(level).min(max) * 255 / max) as u8;
         for (pixel, both) in canvas.columns.as_flattened_mut().iter_mut().zip(canvas.last.as_flattened()) {

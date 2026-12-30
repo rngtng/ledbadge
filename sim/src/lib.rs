@@ -160,8 +160,8 @@ impl Simulator {
         }
         self.hear();
         if self.board.radio == RadioMode::Pairing && self.board.pairing_since.is_none() {
-            self.badge.bluetooth_connected(true);
-            self.badge.bluetooth_connected(false);
+            self.badge.bluetooth_connected(&mut self.board, true);
+            self.badge.bluetooth_connected(&mut self.board, false);
         }
         let (levels, max) = self.badge.tick(&mut self.board, now);
         for (i, pixel) in self.pixels.iter_mut().enumerate() {
@@ -271,9 +271,15 @@ pub extern "C" fn film(pictures: usize) -> *mut u8 {
 /// Encodes the pictures in the buffer, see `badge_film::encode_to_fit`. Its length
 /// comes first in the result, in 4 bytes.
 #[unsafe(no_mangle)]
-pub extern "C" fn encode_film(picture_millis: u8, max: u8, blends: bool, room: usize) -> *const u8 {
+pub extern "C" fn encode_film(
+    picture_millis: u8,
+    max: u8,
+    blends: bool,
+    is_part: bool,
+    room: usize,
+) -> *const u8 {
     FILM.with_borrow_mut(|film| {
-        let encoded = encode_to_fit(film, &Settings { picture_millis, max, blends }, room);
+        let encoded = encode_to_fit(film, &Settings { picture_millis, max, blends, is_part }, room);
         *film = with_length(&encoded);
         film.as_ptr()
     })

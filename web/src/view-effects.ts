@@ -1,6 +1,6 @@
 import { connection, onConnection, press, screen } from "./device.ts";
 import { button, choice, h, toast } from "./dom.ts";
-import { film } from "./film.ts";
+import { film, filmBytes } from "./film.ts";
 import { type Leds, toLight } from "./leds.ts";
 import { DEFAULT_PAGE, encodeName } from "./name.ts";
 import { Button, type FormulaError, MAX_FORMULA_BYTES, MenuEntry, StoredObject } from "./protocol.ts";
@@ -98,7 +98,8 @@ export function effectsView(panel: Leds, builtIn: readonly string[]): HTMLElemen
           await showPage(badge, { ...(state.pages[0] ?? DEFAULT_PAGE), motion: 0, entrance: 0 }, scene);
           return;
         }
-        if (scene === FILM && film) await badge.store(StoredObject.Film, film.bytes);
+        const bytes = filmBytes();
+        if (scene === FILM && bytes) await badge.store(StoredObject.Film, bytes);
         // Some patterns are drawn from the name.
         await badge.store(StoredObject.Name, encodeName(state.pages.slice(0, 1)));
         await badge.setSettings({ brightness: 3, backdrop: 0 });

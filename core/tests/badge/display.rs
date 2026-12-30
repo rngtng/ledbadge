@@ -44,7 +44,7 @@ fn a_film_runs_alone_and_behind_the_name() {
     let mut rig = Rig::new();
     // One column lights up, then the next one, then nothing changes.
     let picture = |lit: usize| [vec![255; lit * HEIGHT], vec![0; (WIDTH - lit) * HEIGHT]].concat();
-    let settings = Settings { picture_millis: 100, max: 1, blends: false };
+    let settings = Settings { picture_millis: 100, max: 1, blends: false, is_part: false };
     let film = encode_to_fit(&[picture(1), picture(2), picture(2)].concat(), &settings, 1000);
     rig.store(Object::Film, &film);
     let lit_columns = [0, 100, 200, 300].map(|now| rig.lit(now) / HEIGHT);
@@ -58,7 +58,7 @@ fn a_film_runs_alone_and_behind_the_name() {
 #[test]
 fn a_film_blends_from_its_last_picture_into_the_first() {
     let mut rig = Rig::new();
-    let settings = Settings { picture_millis: 100, max: 1, blends: true };
+    let settings = Settings { picture_millis: 100, max: 1, blends: true, is_part: false };
     rig.store(Object::Film, &encode_to_fit(&[255; WIDTH * HEIGHT], &settings, 1000));
     assert_eq!([0, 100, 200].map(|now| rig.lit(now)), [0, WIDTH * HEIGHT, WIDTH * HEIGHT]);
 }
@@ -66,7 +66,7 @@ fn a_film_blends_from_its_last_picture_into_the_first() {
 #[test]
 fn a_film_goes_dark_while_another_one_replaces_it() {
     let mut rig = Rig::new();
-    let settings = Settings { picture_millis: 100, max: 1, blends: false };
+    let settings = Settings { picture_millis: 100, max: 1, blends: false, is_part: false };
     let film = |lit: usize| {
         let picture = [vec![255; lit * HEIGHT], vec![0; (WIDTH - lit) * HEIGHT]].concat();
         encode_to_fit(&picture, &settings, 1000)
