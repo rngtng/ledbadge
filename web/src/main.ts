@@ -177,11 +177,13 @@ function showConnection(): void {
   const { kind } = connection;
   // Connecting may have changed name and patterns. After a reconnect they are
   // the same, and opening the view again would interrupt the user.
-  if (kind === "connected" && kindBefore !== "connected" && kindBefore !== "reconnecting") {
+  const isNew = kind === "connected" && kindBefore !== "connected" && kindBefore !== "reconnecting";
+  // Opening the view can change what is shown, which comes back here.
+  kindBefore = kind;
+  if (isNew) {
     openView();
     hop();
   }
-  kindBefore = kind;
   const isDone = kind === "connected" && connection.progress === "done";
   statusLine.dataset.kind = isDone ? "done" : kind;
   statusLine.textContent = describeConnection();
