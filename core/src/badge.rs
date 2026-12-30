@@ -27,6 +27,9 @@ const MENU_MILLIS: u32 = 15_000;
 const STREAM_MILLIS: u32 = 1000;
 /// How long the display shows the brightness after the side button has changed it.
 const BRIGHTNESS_MILLIS: u32 = 1000;
+/// How long a badge that plays a part of a film waits for a phone that is gone, before it
+/// goes on with the other badges. The link may only have broken for a moment.
+const RECONNECT_MILLIS: u32 = 15_000;
 /// A low battery limits the brightness to this.
 const LOW_BATTERY_BRIGHTNESS: u8 = 75;
 
@@ -50,6 +53,7 @@ pub struct Badge {
     is_battery_low: bool,
     radio: RadioMode,
     is_phone_connected: bool,
+    phone_left_at: Option<u32>,
     menu_places: [usize; 2],
     /// Whether the app was opened from the second menu.
     is_from_more: bool,
@@ -88,6 +92,7 @@ impl Badge {
             is_battery_low: false,
             radio: RadioMode::Off,
             is_phone_connected: false,
+            phone_left_at: None,
             menu_places: [0; 2],
             is_from_more: false,
             uploads: Uploads::new(),
@@ -198,6 +203,7 @@ impl Badge {
     /// Reports that a paired phone has connected or disconnected.
     pub fn bluetooth_connected(&mut self, platform: &mut dyn Platform, connected: bool) {
         self.is_phone_connected = connected;
+        self.phone_left_at = (!connected).then_some(self.now);
         if !connected {
             self.uploads.phone_disconnected();
         } else if self.screen.is_pairing() {
@@ -382,7 +388,12 @@ impl Badge {
     }
 
     fn update_radio(&mut self, platform: &mut dyn Platform) {
-        let mode = self.screen.radio_mode(self.settings.is_bluetooth_off);
+        self.phone_left_at.take_if(|at| self.now.wrapping_sub(*at) > RECONNECT_MILLIS);
+        let mut mode = self.screen.radio_mode(self.settings.is_bluetooth_off);
+        if mode == RadioMode::Together && self.screen.start_scene().is_some() && self.phone_left_at.is_some()
+        {
+            mode = RadioMode::Paired;
+        }
         if mode == RadioMode::Off && self.is_phone_connected {
             platform.disconnect();
         }

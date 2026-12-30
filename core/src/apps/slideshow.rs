@@ -1,9 +1,10 @@
 use super::name_tag::NamePages;
 use super::{App, Context, Press, Screen};
 use crate::canvas::FULL;
+use crate::film;
 use crate::pattern::Pattern;
 use crate::platform::Platform;
-use crate::scene::{self, FIRST_EFFECT, NOTHING, Scene, TITLE_MILLIS, TURN_MILLIS};
+use crate::scene::{self, FILM, FIRST_EFFECT, NOTHING, Scene, TITLE_MILLIS, TURN_MILLIS};
 use crate::stored_patterns;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -124,6 +125,10 @@ impl App for Slideshow {
             (self.stay, self.has_title, self.since) = (Stay::Chosen, true, None);
         } else if press == Press::Side {
             self.stay = if self.stay == Stay::Chosen { Stay::No } else { Stay::Chosen };
+            if self.chosen() == Some(FILM) && film::is_part(context.platform) {
+                // From now on, it runs in step with the other badges.
+                return Some(Screen::scene(context.platform, context.now, FILM));
+            }
         } else {
             self.next(context, true);
         }

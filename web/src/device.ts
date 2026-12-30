@@ -11,7 +11,7 @@
  */
 
 import { isKnownName, mergePatterns, saveBaseline, settingsChanged } from "./baseline.ts";
-import { filmBytes, filmId, setFilm } from "./film.ts";
+import { filmBytes, filmId, isWide, setFilm } from "./film.ts";
 import { decodeName } from "./name.ts";
 import { BadgeClient, type Button, type Hello, StoredObject, type Transport } from "./protocol.ts";
 import { FILM, sceneOf } from "./scenes.ts";
@@ -130,9 +130,11 @@ async function mergeStored(stored: Stored, ask: Questions): Promise<void> {
 
 /**
  * The app does not read the film from the badge. If it kept its own, the sync would
- * replace the one on the badge.
+ * replace the one on the badge. A wide film stays, because the badges get their
+ * parts one after the other.
  */
 function releaseFilm(onBadge: Known): void {
+  if (isWide()) return;
   const bytes = filmBytes();
   if (onBadge.backdrop === FILM && bytes && filmId(bytes.length, bytes) !== onBadge.film) {
     setFilm(null);

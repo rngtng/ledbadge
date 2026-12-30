@@ -25,6 +25,11 @@ export interface Film {
 const KEY = "film";
 export let film: Film | null = null;
 
+/** Whether the film is for several badges. It then runs on its own, never behind a name. */
+export function isWide(): boolean {
+  return film !== null && film.parts.length > 1;
+}
+
 /** The film for the display and the connected badge. */
 export function filmBytes(): Uint8Array | null {
   return film?.parts[film.place] ?? null;
@@ -45,8 +50,12 @@ export function setFilm(next: Film | null): void {
   save(KEY, { dithering: next.dithering, data, place: next.place });
 }
 
+/** Loads the saved film. If another tab saved it, this one stays with its part, because it may have another badge. */
 export function restoreFilm(): void {
+  const place = film?.place ?? 0;
+  const keepsPlace = film !== null;
   film = parseFilm(load(KEY));
+  if (keepsPlace && film?.parts[place]) film = { ...film, place };
 }
 
 function parseFilm(value: unknown): Film | null {

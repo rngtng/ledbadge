@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { connect, connection, disconnect, onConnection, type Questions } from "../src/device.ts";
+import { film, setFilm } from "../src/film.ts";
 import { decodeName, encodeName } from "../src/name.ts";
 import { BadgeClient, Button, Command, StoredObject } from "../src/protocol.ts";
 import { Simulator } from "../src/simulator.ts";
@@ -128,4 +129,18 @@ test("a pattern that was changed just before the connection ended does not come 
   await connect(simulator, questions, false);
   disconnect();
   expect(state.patterns).toEqual(["New: x"]);
+});
+
+test("a badge with another film behind its name leaves the parts of a wide film", async () => {
+  const { badge, simulator } = newBadge();
+  const pages = [picturePage(4, 15)];
+  await badge.store(StoredObject.Name, encodeName(pages));
+  await badge.setSettings({ brightness: 1, backdrop: 255 });
+  change({ pages });
+  const parts = [Uint8Array.of(40, 47, 0, 0, 0, 0, 0, 0), Uint8Array.of(40, 47, 0, 0, 1, 0, 0, 0)];
+  setFilm({ dithering: "Smooth", parts, place: 1 });
+  await connect(simulator, questions, false);
+  disconnect();
+  expect(film?.parts).toEqual(parts);
+  setFilm(null);
 });
