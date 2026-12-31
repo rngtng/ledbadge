@@ -1,6 +1,7 @@
 import type { Transport } from "./protocol.ts";
 
 const none = (): void => {};
+const ALREADY_CONNECTED = "This badge is already connected";
 
 /** The ids in firmware/src/usb.rs. */
 const USB_IDS = { usbVendorId: 0x0416, usbProductId: 0x5020 };
@@ -40,6 +41,7 @@ export class Usb implements Transport {
 
   static async choose(): Promise<Usb | null> {
     const port = await nullIfCancelled(navigator.serial.requestPort({ filters: [USB_IDS] }));
+    if (port?.readable) throw new Error(ALREADY_CONNECTED);
     return port && Usb.#open(port);
   }
 
@@ -126,6 +128,7 @@ export class Bluetooth implements Transport {
       navigator.bluetooth.requestDevice({ filters: [{ services: [uuid(1)] }] }),
     );
     if (!device) return null;
+    if (device.gatt?.connected) throw new Error(ALREADY_CONNECTED);
     onChosen();
     return Bluetooth.#open(device);
   }

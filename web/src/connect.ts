@@ -7,13 +7,14 @@ import { Leds, still, toLight } from "./leds.ts";
 import { decodeName, encodeName, type Page, pictureOf } from "./name.ts";
 import { PIXELS } from "./panel.ts";
 import { type BadgeClient, Button, describeError, MenuEntry, StoredObject } from "./protocol.ts";
+import { addBadge, freePlace, hasMembers, takeFreePlace } from "./row.ts";
 import { state } from "./state.ts";
 import { Bluetooth, Usb } from "./transports.ts";
 
 const dialog = byId("connect", HTMLDialogElement);
-const hasBluetooth = "bluetooth" in navigator;
+export const hasBluetooth = "bluetooth" in navigator;
 /** Chrome on Android has the serial API too, but does not list the badge on most phones. */
-const hasSerial = "serial" in navigator && !(hasBluetooth && /Android/.test(navigator.userAgent));
+export const hasSerial = "serial" in navigator && !(hasBluetooth && /Android/.test(navigator.userAgent));
 
 /** There, Chrome cannot show the digits by itself. */
 const needsSystemPairing =
@@ -286,6 +287,7 @@ async function search(by: "bluetooth" | "usb"): Promise<void> {
       return;
     }
     if (dialog.open) showStep("Connecting", h("p", {}, "Waiting for the badge."));
+    takeFreePlace();
     await connect(transport, questions, true);
     reportConnected();
   } catch (error) {
@@ -293,6 +295,16 @@ async function search(by: "bluetooth" | "usb"): Promise<void> {
     const problem = describeFailure(by, error);
     if (dialog.open) openConnect(problem);
     else toast(problem);
+  }
+}
+
+/** Connects a badge only for its part of a wide film, while others stay connected. */
+export async function connectPart(by: "bluetooth" | "usb", place: number): Promise<void> {
+  try {
+    const transport = await (by === "bluetooth" ? Bluetooth.choose(() => {}) : Usb.choose());
+    if (transport) await addBadge(transport, place);
+  } catch (error) {
+    toast(describeFailure(by, error));
   }
 }
 
@@ -304,6 +316,18 @@ export function watchUsb(): void {
       // Another tab or program may use the badge. Nobody asked for it here yet.
       const known = await Usb.known().catch(() => null);
       if (!known) return;
+      if (isWide() && (location.hash === "#film" || hasMembers())) {
+        const place = freePlace();
+        if (place === null) {
+          known.close();
+          return;
+        }
+        await addBadge(known, place);
+        // There may be more of them.
+        await connectKnown();
+        return;
+      }
+      takeFreePlace();
       await connect(known, questions, false);
       reportConnected();
     } catch (error) {
