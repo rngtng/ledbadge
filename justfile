@@ -50,7 +50,8 @@ web: bundled install
 [working-directory('web')]
 build-web: bundled install
     rm -rf dist
-    bun build index.html --outdir dist --minify --splitting
+    bun build index.html --outdir dist --minify --splitting --external ./fresh.js
+    cp fresh.js dist/
     cat ../LICENSE ../NOTICE > dist/licenses.txt
     cp ../.github/assets/social-preview.png dist/
 
