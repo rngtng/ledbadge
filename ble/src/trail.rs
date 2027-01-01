@@ -25,6 +25,14 @@ impl Trail {
         self.len = at + 1;
     }
 
+    /// For what comes often: leaves room for how it ends.
+    #[inline(never)]
+    pub fn add_early(&mut self, letter: u8) {
+        if self.len < TRAIL_LEN - 6 {
+            self.add(letter);
+        }
+    }
+
     /// A letter and a number as a hexadecimal digit.
     pub fn add_number(&mut self, letter: u8, number: u8) {
         self.add(letter);

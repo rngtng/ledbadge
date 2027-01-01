@@ -66,6 +66,7 @@ impl Board {
         }
         if let Some(bonds) = radio::with(|ble, _| ble.changed_bonds()) {
             storage::store(self, Object::BluetoothKeys, &bonds);
+            radio::with(|ble, _| ble.note(b'Z'));
         }
     }
 
@@ -169,7 +170,7 @@ impl Platform for Board {
     }
 
     fn version(&self) -> &str {
-        concat!(env!("CARGO_PKG_VERSION"), ".1")
+        concat!(env!("CARGO_PKG_VERSION"), ".2")
     }
 
     fn flash_read(&self, address: u32, buffer: &mut [u8]) {

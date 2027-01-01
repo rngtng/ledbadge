@@ -388,6 +388,7 @@ impl Pairing {
     }
 
     fn finish(&mut self) {
+        self.trail.add(b'I');
         self.bonds.insert(self.exchange.bond);
         self.have_bonds_changed = true;
         self.start_over();

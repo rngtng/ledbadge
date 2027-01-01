@@ -10,7 +10,7 @@ mod info;
 mod light;
 mod menu;
 mod name_tag;
-mod pair;
+pub mod pair;
 mod scanner;
 mod slideshow;
 mod snake;

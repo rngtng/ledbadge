@@ -1017,7 +1017,7 @@ fn trail_after(confirm: bool, has_wrong_check: bool) -> String {
 
 #[test]
 fn the_trail_tells_where_pairing_ended() {
-    assert_eq!(trail_after(true, false), "RKNCYDSEF");
+    assert_eq!(trail_after(true, false), "RKNCYDSEFI");
     assert_eq!(trail_after(false, false), "RKNCTBC");
     assert_eq!(trail_after(true, true), "RKNCYDBB");
 }

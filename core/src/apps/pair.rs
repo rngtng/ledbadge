@@ -51,7 +51,7 @@ impl App for Pair {
             },
         };
         context.canvas.text_centered(text.as_str(), 2, FULL);
-        if code.is_some() || context.settings.is_bluetooth_off || context.is_phone_connected {
+        if code.is_some() || context.settings.is_bluetooth_off {
             return;
         }
         let trail = context.platform.pairing_trail();
@@ -63,6 +63,9 @@ impl App for Pair {
         {
             context.canvas.clear();
             context.canvas.text_centered(Text::new(format_args!("{page}:{letters}")).as_str(), 2, FULL);
+            return;
+        }
+        if context.is_phone_connected {
             return;
         }
         let phase = (context.now / 120) as i32;

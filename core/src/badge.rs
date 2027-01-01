@@ -186,6 +186,8 @@ impl Badge {
         self.is_phone_connected = connected;
         if !connected {
             self.uploads.phone_disconnected();
+            // To show why, see `Pair`.
+            self.show(Screen::Pair(crate::apps::pair::Pair::new()));
         } else if self.screen.is_pairing() {
             self.show(Screen::start(self.settings.start_scene));
             let _ = self.message.show("Paired", self.now);

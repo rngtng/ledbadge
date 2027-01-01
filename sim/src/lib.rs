@@ -27,7 +27,7 @@ struct Board {
 
 impl Platform for Board {
     fn version(&self) -> &str {
-        concat!(env!("CARGO_PKG_VERSION"), ".1")
+        concat!(env!("CARGO_PKG_VERSION"), ".2")
     }
 
     fn flash_read(&self, address: u32, buffer: &mut [u8]) {

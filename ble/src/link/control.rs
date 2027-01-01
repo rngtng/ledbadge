@@ -129,13 +129,22 @@ impl Connection {
         let age = self.last_anchor.since(self.opened_at);
         let max_age = if l2cap.pairing.is_pairing() { MAX_PAIRING } else { MAX_UNENCRYPTED };
         if !self.is_encrypted() && age > max_age {
+            l2cap.pairing.trail.add(b'g');
             return false;
         }
         let is_settled = self.is_established && age > 1000 * MILLISECOND;
         if !self.has_requested_interval && is_settled {
             self.has_requested_interval = l2cap.request_short_interval();
         }
-        self.advance() && self.wait_for_event(radio)
+        if !self.advance() {
+            l2cap.pairing.trail.add(b'i');
+            return false;
+        }
+        let goes_on = self.wait_for_event(radio);
+        if !goes_on {
+            l2cap.pairing.trail.add(b's');
+        }
+        goes_on
     }
 
     /// Sets the alarm for the next event that can still be reached. Returns

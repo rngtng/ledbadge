@@ -209,12 +209,21 @@ impl Connection {
         let payload = match &mut self.cipher {
             Some(cipher) => match cipher.open(radio, header, payload, &mut opened) {
                 Some(payload) => payload,
-                None => return false,
+                None => {
+                    l2cap.pairing.trail.add(b'm');
+                    return false;
+                }
             },
             None => payload,
         };
         match Llid::from_header(header) {
-            Some(Llid::Control) => return self.control(radio, l2cap, payload),
+            Some(Llid::Control) => {
+                let goes_on = self.control(radio, l2cap, payload);
+                if !goes_on {
+                    l2cap.pairing.trail.add(b'u');
+                }
+                return goes_on;
+            }
             Some(Llid::Start) => l2cap.receive_fragment(radio, payload, true),
             Some(Llid::Continuation) => l2cap.receive_fragment(radio, payload, false),
             None => {}

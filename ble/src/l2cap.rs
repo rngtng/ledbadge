@@ -127,6 +127,7 @@ impl L2cap {
 
     pub fn send_response(&mut self, response: &[u8]) {
         if let Some(message) = self.gatt.notification(response) {
+            self.pairing.trail.add_early(b'r');
             self.outgoing.push(message);
         }
     }
@@ -242,7 +243,17 @@ impl L2cap {
                     if self.gatt.is_encrypted {
                         self.pairing.table_is_known(radio);
                     }
-                } else if let Some(response) = self.gatt.handle(payload) {
+                    return;
+                }
+                if self.gatt.is_encrypted {
+                    // A subscription, a request, or something else.
+                    self.pairing.trail.add_early(match payload {
+                        [0x12 | 0x52, 13, ..] => b'c',
+                        [0x12 | 0x52, 10, ..] => b'q',
+                        _ => b'o',
+                    });
+                }
+                if let Some(response) = self.gatt.handle(payload) {
                     self.outgoing.push(response);
                 }
             }
