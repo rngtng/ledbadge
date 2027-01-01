@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8"><meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bluefy-Test</title>
+<style>
+  body { font: 17px/1.4 system-ui, sans-serif; margin: 16px; background: #fff; color: #111; }
+  button { display: block; width: 100%; margin: 10px 0; padding: 14px; font: inherit; }
+  pre { background: #111; color: #fff; padding: 12px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+<h1>Bluefy-Test 1</h1>
+<p>Der Reihe nach tippen. Erscheint eine Geräteliste, schließe sie und nimm den nächsten Knopf.</p>
+<button id="a">A: nur Badge (wie ledbadge 1.7)</button>
+<button id="b">B: nur Badge, mit optionalServices</button>
+<button id="c">C: alle Geräte</button>
+<button id="d">D: wie A, aber aus einem Dialog</button>
+<button id="e">E: bekannte Geräte trennen</button>
+<dialog id="dialog"><p>Test D</p><button id="ask">Liste öffnen</button><button id="close">Schließen</button></dialog>
+<pre id="log"></pre>
+<script>
+  const S = "9bfc0001-ef32-4d55-ae7b-73b33a9f318e";
+  const $ = (id) => document.getElementById(id);
+  const start = Date.now();
+  const log = (text) => { $("log").textContent += `${((Date.now() - start) / 1000).toFixed(1)}s ${text}\n`; };
+  const text = (e) => (e instanceof Error ? `${e.name}: ${e.message}` : `${typeof e} ${String(e)}`);
+  log(navigator.userAgent);
+  log(`Bluetooth: ${"bluetooth" in navigator ? "ja" : "NEIN"}`);
+  // Called straight from the tap, because browsers want that for the list.
+  function ask(name, options) {
+    log(`${name}: gefragt`);
+    const timer = setTimeout(() => log(`${name}: nach 5 s noch keine Antwort`), 5000);
+    try {
+      navigator.bluetooth.requestDevice(options)
+        .then((device) => log(`${name}: gewählt: ${device?.name}`), (e) => log(`${name}: Fehler ${text(e)}`))
+        .finally(() => clearTimeout(timer));
+    } catch (e) { clearTimeout(timer); log(`${name}: Fehler sofort ${text(e)}`); }
+  }
+  const filters = [{ services: [S] }];
+  $("a").onclick = () => ask("A", { filters });
+  $("b").onclick = () => ask("B", { filters, optionalServices: [S] });
+  $("c").onclick = () => ask("C", { acceptAllDevices: true, optionalServices: [S] });
+  $("d").onclick = () => $("dialog").showModal();
+  $("ask").onclick = () => ask("D", { filters });
+  $("close").onclick = () => $("dialog").close();
+  $("e").onclick = async () => {
+    try {
+      if (!navigator.bluetooth.getDevices) return log("E: Bluefy kann keine bekannten Geräte nennen");
+      const devices = await navigator.bluetooth.getDevices();
+      log(`E: ${devices.length} bekannt`);
+      for (const device of devices) { log(`E: ${device.name}, verbunden: ${device.gatt?.connected}`); device.gatt?.disconnect(); }
+    } catch (e) { log(`E: Fehler ${text(e)}`); }
+  };
+</script>
+</html>
