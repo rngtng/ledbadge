@@ -7,12 +7,13 @@ import { decodeName, encodeName, type Page, pictureOf } from "./name.ts";
 import { PIXELS } from "./panel.ts";
 import { type BadgeClient, Button, describeError, MenuEntry, StoredObject } from "./protocol.ts";
 import { state } from "./state.ts";
-import { Bluetooth, Usb } from "./transports.ts";
+import { Bluetooth, BluetoothError, CHOOSING, Usb } from "./transports.ts";
 
 const dialog = byId("connect", HTMLDialogElement);
-const hasBluetooth = "bluetooth" in navigator;
+/** Asked anew each time, because Bluefy can add it after the page has loaded. */
+const hasBluetooth = (): boolean => "bluetooth" in navigator;
 /** Chrome on Android has the serial API too, but does not list the badge on most phones. */
-const hasSerial = "serial" in navigator && !(hasBluetooth && /Android/.test(navigator.userAgent));
+const hasSerial = "serial" in navigator && !(hasBluetooth() && /Android/.test(navigator.userAgent));
 
 /** There, Chrome cannot show the digits by itself. */
 const needsSystemPairing =
@@ -43,8 +44,8 @@ function showStep(title: string, ...content: (Node | string)[]): void {
 }
 
 /** Opens the dialog and says how to connect, or why this browser cannot. */
-export function openConnect(problem = ""): void {
-  if (!hasBluetooth && isIos) {
+export function openConnect(problem = "", details = ""): void {
+  if (!hasBluetooth() && isIos) {
     showStep(
       "Connect with Bluefy",
       h(
@@ -74,7 +75,7 @@ export function openConnect(problem = ""): void {
     );
     return;
   }
-  if (!hasBluetooth && !hasSerial) {
+  if (!hasBluetooth() && !hasSerial) {
     showStep(
       "This browser cannot connect to the badge",
       h("p", {}, "On Android, use Chrome. On a computer, use Chrome or Edge, or Firefox with a USB cable."),
@@ -83,14 +84,21 @@ export function openConnect(problem = ""): void {
     return;
   }
   const actions = h("div", { className: "actions" });
-  if (hasBluetooth) actions.append(button("Find badge", "primary", () => void search("bluetooth")));
+  if (hasBluetooth()) actions.append(button("Find badge", "primary", () => void search("bluetooth")));
+  // Where the browser cannot filter its list, this still finds the badge.
+  if (hasBluetooth() && problem) {
+    actions.append(button("Show all devices", "", () => void search("bluetooth", true)));
+  }
   if (hasSerial) {
-    actions.append(button("Connect with USB cable", hasBluetooth ? "" : "primary", () => void search("usb")));
+    actions.append(
+      button("Connect with USB cable", hasBluetooth() ? "" : "primary", () => void search("usb")),
+    );
   }
   showStep(
     "Connect your badge",
     h("p", { className: "problem", role: "alert" }, problem),
-    ...(hasBluetooth
+    ...(details ? [h("p", { className: "note" }, `For a report: ${details}`)] : []),
+    ...(hasBluetooth()
       ? [
           pairingGuide(),
           h(
@@ -263,21 +271,26 @@ function showPairing(): void {
   );
 }
 
+const NOT_CHOSEN =
+  "No badge chosen. If yours was not in the list, open “Phone” on it and hold it close to this device. “BT off” there means that its Bluetooth is off: press the side button. “In use” means that another device is connected to it. Also check that Bluetooth is on here and that the browser may look for nearby devices.";
+
 function describeFailure(by: "bluetooth" | "usb", error: unknown): string {
-  if (!(error instanceof DOMException)) return `${describeError(error)}. Try again.`;
+  if (error instanceof BluetoothError && error.details.startsWith(CHOOSING)) return NOT_CHOSEN;
+  if (!(error instanceof DOMException || error instanceof BluetoothError))
+    return `${describeError(error)}. Try again.`;
   return by === "bluetooth"
     ? "The badge did not connect. Open “Phone” on it and try again. If that does not help, remove the badge in the Bluetooth settings of this device."
     : "The badge did not connect. Another tab or program may be using it. On Linux, your user needs access to serial ports.";
 }
 
-async function search(by: "bluetooth" | "usb"): Promise<void> {
+async function search(by: "bluetooth" | "usb", showsAll = false): Promise<void> {
   disconnect();
   try {
-    const transport = await (by === "bluetooth" ? Bluetooth.choose(showPairing) : Usb.choose());
+    const transport = await (by === "bluetooth" ? Bluetooth.choose(showPairing, showsAll) : Usb.choose());
     if (!transport) {
       openConnect(
         by === "bluetooth"
-          ? "No badge chosen. If yours was not in the list, open “Phone” on it and hold it close to this device. “BT off” there means that its Bluetooth is off: press the side button. “In use” means that another device is connected to it. Also check that Bluetooth is on here and that the browser may look for nearby devices."
+          ? NOT_CHOSEN
           : "No badge chosen. If the list was empty, try another cable. Some cables only charge.",
       );
       return;
@@ -288,7 +301,7 @@ async function search(by: "bluetooth" | "usb"): Promise<void> {
   } catch (error) {
     if (error instanceof DialogClosedError) return;
     const problem = describeFailure(by, error);
-    if (dialog.open) openConnect(problem);
+    if (dialog.open) openConnect(problem, error instanceof BluetoothError ? error.details : "");
     else toast(problem);
   }
 }

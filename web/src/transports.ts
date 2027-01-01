@@ -2,11 +2,52 @@ import type { Transport } from "./protocol.ts";
 
 const none = (): void => {};
 
+/** The step of a `BluetoothError` in which the browser shows its list of devices. */
+export const CHOOSING = "choose a device";
+
 /** The ids in firmware/src/usb.rs. */
 const USB_IDS = { usbVendorId: 0x0416, usbProductId: 0x5020 };
 
 /** As in ble/src. The base of the UUIDs is random; `n` is 1 for the service, 2 for requests and 3 for answers. */
 const uuid = (n: number): string => `9bfc000${n}-ef32-4d55-ae7b-73b33a9f318e`;
+
+/**
+ * What failed on the way to a badge, and how. Bluefy on iOS rejects with bare numbers such as 2,
+ * whatever the reason is.
+ */
+export class BluetoothError extends Error {
+  /** For a report of the problem. */
+  readonly details: string;
+
+  constructor(step: string, reason: unknown, since: number) {
+    super("The badge did not connect", { cause: reason });
+    const seconds = ((performance.now() - since) / 1000).toFixed(1);
+    this.details = `${step}: ${reason instanceof Error ? `${reason.name}, ${reason.message}` : String(reason)}, after ${seconds} s`;
+  }
+}
+
+/** While the user compares the digits, iOS refuses what needs the encryption. */
+const PAIRING_PAUSES_MILLIS = [1000, 1000, 2000, 2000, 3000, 3000, 4000, 4000, 5000, 5000, 5000, 5000];
+
+/**
+ * The badge refuses this without encryption, and the system then pairs with it. Chrome waits for
+ * that. Bluefy reports the refusal at once, so the same has to be tried until the pairing is done.
+ */
+async function subscribe(
+  gatt: BluetoothRemoteGATTServer,
+  answers: BluetoothRemoteGATTCharacteristic,
+): Promise<void> {
+  for (const pause of [...PAIRING_PAUSES_MILLIS, null]) {
+    try {
+      await answers.startNotifications();
+      return;
+    } catch (error) {
+      if (error instanceof DOMException || pause === null || !gatt.connected) throw error;
+      await new Promise((resolve) => setTimeout(resolve, pause));
+      if (!gatt.connected) throw error;
+    }
+  }
+}
 
 /** Null if the user closed the browser's device list. The error is the same when Bluetooth is off or not allowed. */
 async function nullIfCancelled<T>(choice: Promise<T>): Promise<T | null> {
@@ -121,10 +162,18 @@ export class Bluetooth implements Transport {
   }
 
   /** Calls `onChosen` before it connects, which can take a while with a new badge. */
-  static async choose(onChosen: () => void): Promise<Bluetooth | null> {
+  static async choose(onChosen: () => void, showsAll = false): Promise<Bluetooth | null> {
+    const since = performance.now();
+    const optionalServices = [uuid(1)];
     const device = await nullIfCancelled(
-      navigator.bluetooth.requestDevice({ filters: [{ services: [uuid(1)] }] }),
-    );
+      navigator.bluetooth.requestDevice(
+        showsAll
+          ? { acceptAllDevices: true, optionalServices }
+          : { filters: [{ services: [uuid(1)] }], optionalServices },
+      ),
+    ).catch((error: unknown) => {
+      throw new BluetoothError(CHOOSING, error, since);
+    });
     if (!device) return null;
     onChosen();
     return Bluetooth.#open(device);
@@ -138,18 +187,21 @@ export class Bluetooth implements Transport {
     if (!device.gatt) throw new Error("This device does not accept connections");
     const openCount = (Bluetooth.#openCounts.get(device) ?? 0) + 1;
     Bluetooth.#openCounts.set(device, openCount);
+    const since = performance.now();
+    let step = "connect";
     try {
       const server = await device.gatt.connect();
+      step = "find the service";
       const service = await server.getPrimaryService(uuid(1));
       const requests = await service.getCharacteristic(uuid(2));
       const answers = await service.getCharacteristic(uuid(3));
-      // The badge refuses this without encryption. The system then pairs with it.
-      await answers.startNotifications();
+      step = "pair";
+      await subscribe(device.gatt, answers);
       return new Bluetooth(device, requests, answers, openCount);
     } catch (error) {
       // A badge that stays connected cannot be found again. A newer attempt goes on.
       if (Bluetooth.#openCounts.get(device) === openCount) device.gatt.disconnect();
-      throw error;
+      throw new BluetoothError(step, error, since);
     }
   }
 
