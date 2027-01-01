@@ -8,7 +8,7 @@
     // An open dialog covers the page, and the app empties it with every step.
     const host = document.querySelector("dialog[open]") ?? document.body;
     if (host && box.parentNode !== host) host.append(box);
-    box.textContent = [`TEST BUILD bluefy-2 (ledbadge 1.7.0)`, `Bluetooth: ${"bluetooth" in navigator ? "yes" : "NO"} | app started: ${document.body && !document.getElementById("loading") ? "yes" : "no"}`, navigator.userAgent, ...lines.slice(-22)].join("\n");
+    box.textContent = [`TEST BUILD bluefy-3 (ledbadge 1.7.0)`, `Bluetooth: ${"bluetooth" in navigator ? "yes" : "NO"} | app started: ${document.body && !document.getElementById("loading") ? "yes" : "no"}`, navigator.userAgent, ...lines.slice(-22)].join("\n");
   };
   const log = (text) => { lines.push(`${((Date.now() - start) / 1000).toFixed(1)}s ${text}`); show(); };
   const text = (e) => (e instanceof Error ? `${e.name}: ${e.message}` : `${typeof e} ${String(e)}`);
@@ -39,13 +39,14 @@
       seen.add(server);
       wrap(server, "getPrimaryService", "service", (service) => {
         wrap(service, "getCharacteristic", "characteristic", (c) => {
-          wrap(c, "startNotifications", "subscribe");
+          wrap(c, "startNotifications", "subscribe"); wrap(c, "stopNotifications", "unsubscribe");
           c.addEventListener("characteristicvaluechanged", () => { if (answers++ < 2) log("answer from the badge"); });
-          const write = c.writeValue;
-          try {
-            c.writeValue = function (...args) {
+          for (const name of ["writeValue", "writeValueWithResponse", "writeValueWithoutResponse"]) try {
+            const write = c[name];
+            if (typeof write !== "function") continue;
+            c[name] = function (...args) {
               const result = write.apply(this, args), n = writes++;
-              result?.then?.(() => n < 2 && log("write: ok"), (e) => log(`write: ${text(e)}`));
+              result?.then?.(() => n < 3 && log(`${name}: ok`), (e) => log(`${name}: ${text(e)}`));
               return result;
             };
           } catch (e) { log(`cannot watch write: ${text(e)}`); }
