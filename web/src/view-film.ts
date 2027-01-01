@@ -146,11 +146,6 @@ export function filmView(panel: Leds, version: string): HTMLElement {
           { className: "note" },
           "Every badge gets its own part and keeps its name. You can connect several at once, or one after the other. Badges on a cable play in step at once, the others when they are disconnected from Bluetooth. To connect one again that plays its part, hold its top button and open “Name”.",
         ),
-        h(
-          "p",
-          { className: "note" },
-          "To start the badges with the film, press the side button of each one while it runs.",
-        ),
       );
       return;
     }
