@@ -8,7 +8,7 @@
     // An open dialog covers the page, and the app empties it with every step.
     const host = document.querySelector("dialog[open]") ?? document.body;
     if (host && box.parentNode !== host) host.append(box);
-    box.textContent = [`DIAG BUILD 1 (firmware 1.7.0.1)`, `Bluetooth: ${"bluetooth" in navigator ? "yes" : "NO"} | app started: ${document.body && !document.getElementById("loading") ? "yes" : "no"}`, navigator.userAgent, ...lines.slice(-22)].join("\n");
+    box.textContent = [`DIAG BUILD 2 (firmware 1.7.0.2)`, `Bluetooth: ${"bluetooth" in navigator ? "yes" : "NO"} | app started: ${document.body && !document.getElementById("loading") ? "yes" : "no"}`, navigator.userAgent, ...lines.slice(-22)].join("\n");
   };
   const log = (text) => { lines.push(`${((Date.now() - start) / 1000).toFixed(1)}s ${text}`); show(); };
   const text = (e) => (e instanceof Error ? `${e.name}: ${e.message}` : `${typeof e} ${String(e)}`);
