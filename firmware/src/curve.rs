@@ -39,6 +39,44 @@ pub fn calculate(task: &KeyTask) -> KeyResult {
     }
 }
 
+/// Calculates until two results are the same. Notes `w` for every wrong one, `W` if none
+/// were the same, and `G` if a new key pair does not work.
+pub fn calculate_checked(task: &KeyTask, mut note: impl FnMut(u8)) -> KeyResult {
+    const TRIES: usize = 4;
+    match task {
+        KeyTask::Combine { .. } => {
+            let mut last = calculate(task);
+            for _ in 0..TRIES {
+                let next = calculate(task);
+                match (&last, &next) {
+                    (KeyResult::Combined(a), KeyResult::Combined(b)) if a == b => return next,
+                    _ => note(b'w'),
+                }
+                last = next;
+            }
+            note(b'W');
+            last
+        }
+        KeyTask::Generate => {
+            for _ in 0..TRIES {
+                let (KeyResult::Generated(a), KeyResult::Generated(b)) = (calculate(task), calculate(task))
+                else {
+                    continue;
+                };
+                let ab = calculate(&KeyTask::Combine { private: a.private, phone_public: b.public });
+                let ba = calculate(&KeyTask::Combine { private: b.private, phone_public: a.public });
+                match (ab, ba) {
+                    (KeyResult::Combined(x), KeyResult::Combined(y)) if x == y => {
+                        return KeyResult::Generated(a);
+                    }
+                    _ => note(b'G'),
+                }
+            }
+            calculate(task)
+        }
+    }
+}
+
 /// For `p256_gen_keypair`.
 ///
 /// # Safety

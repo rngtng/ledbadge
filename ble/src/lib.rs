@@ -34,6 +34,7 @@ mod link;
 mod pairing;
 mod queue;
 mod radio;
+mod trail;
 
 use advertising::Advertising;
 use bonds::Bonds;
@@ -49,6 +50,7 @@ pub use cipher::MAX_SEALED;
 pub use gatt::PACKET;
 pub use pairing::{KeyPair, KeyResult, KeyTask};
 pub use radio::{Block, Channel, Radio, Time};
+pub use trail::TRAIL_LEN;
 
 /// How long a scan stays on each advertising channel.
 const SCAN_TIME: u32 = 150 * radio::MILLISECOND;
@@ -147,7 +149,7 @@ impl Ble {
         self.mode = mode;
         self.l2cap.pairing.is_allowed = mode == Mode::Pairing;
         if mode != Mode::Pairing && self.is_connected() && !self.is_encrypted() {
-            self.end(radio);
+            self.end(radio, b'M');
         }
         if !matches!(self.state, State::Connected(_) | State::Ended) {
             self.start(radio);
@@ -158,7 +160,7 @@ impl Ble {
     /// supervision timeout.
     pub fn disconnect(&mut self, radio: &mut impl Radio) {
         if self.is_connected() {
-            self.end(radio);
+            self.end(radio, b'D');
         }
     }
 
@@ -193,6 +195,16 @@ impl Ble {
     /// phone.
     pub fn pairing_code(&self) -> Option<u32> {
         self.l2cap.pairing.code()
+    }
+
+    /// A letter for each step of the last try to pair.
+    pub fn trail(&self) -> [u8; TRAIL_LEN] {
+        self.l2cap.pairing.trail.letters()
+    }
+
+    /// Notes something about the calculations.
+    pub fn note(&mut self, letter: u8) {
+        self.l2cap.pairing.trail.add(letter);
     }
 
     /// Passes on the user's answer.
@@ -257,7 +269,7 @@ impl Ble {
             State::Advertising(advertising) => advertising.sent(radio, at),
             State::Connected(connection) => {
                 if !connection.sent(radio, &mut self.l2cap, at) {
-                    self.end(radio);
+                    self.end(radio, b'S');
                 }
             }
             State::Together => beacon::listen(radio),
@@ -293,7 +305,7 @@ impl Ble {
             }
             State::Connected(connection) => {
                 if !connection.received(radio, &mut self.l2cap, at, pdu) {
-                    self.end(radio);
+                    self.end(radio, b'R');
                 }
             }
         }
@@ -329,13 +341,15 @@ impl Ble {
             }
             State::Connected(connection) => {
                 if !connection.alarm_fired(radio, &mut self.l2cap) {
-                    self.end(radio);
+                    self.end(radio, b'A');
                 }
             }
         }
     }
 
-    fn end(&mut self, radio: &mut impl Radio) {
+    fn end(&mut self, radio: &mut impl Radio, cause: u8) {
+        self.l2cap.pairing.trail.add(b'x');
+        self.l2cap.pairing.trail.add(cause);
         radio.off();
         self.l2cap.pairing.start_over();
         self.state = State::Ended;

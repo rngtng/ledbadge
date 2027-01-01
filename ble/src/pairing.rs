@@ -11,6 +11,7 @@ use crate::crypto::{self, Address, Coordinate, Key, check_value, comparison_code
 use crate::gatt::TABLE_HASH;
 use crate::l2cap::{CID_SECURITY_MANAGER, MAX_PAYLOAD, Message, Outgoing};
 use crate::radio::Radio;
+use crate::trail::Trail;
 
 /// The first byte of a command, 3.3.
 mod code {
@@ -136,6 +137,7 @@ pub struct Pairing {
     pub identity_address: Address,
     step: Step,
     exchange: Exchange,
+    pub trail: Trail,
 }
 
 impl Pairing {
@@ -151,12 +153,14 @@ impl Pairing {
             identity_address: NOBODY,
             step: Step::Request,
             exchange: Exchange::EMPTY,
+            trail: Trail::new(),
         }
     }
 
     /// Starts over with another phone.
     pub fn reset(&mut self, addresses: [Address; 2]) {
         self.addresses = addresses;
+        self.trail.clear();
         self.start_over();
     }
 
@@ -188,6 +192,7 @@ impl Pairing {
             KeyResult::Generated(key_pair) => self.key_pair = Some(key_pair),
             // The phone may have gone meanwhile.
             KeyResult::Combined(secret) if self.is_combining => {
+                self.trail.add(b'D');
                 self.exchange.shared_secret = Some(secret);
                 self.answer_check(radio, outgoing);
             }
@@ -210,6 +215,7 @@ impl Pairing {
         if self.exchange.code.take().is_none() {
             return;
         }
+        self.trail.add(if are_same { b'Y' } else { b'T' });
         if are_same {
             self.answer_check(radio, outgoing);
         } else {
@@ -220,6 +226,7 @@ impl Pairing {
     pub fn handle(&mut self, radio: &mut impl Radio, outgoing: &mut Outgoing, command: &[u8]) {
         let Some((&code, body)) = command.split_first() else { return };
         if code == code::PAIRING_FAILED {
+            self.trail.add_number(b'P', body.first().copied().unwrap_or(0));
             return self.start_over();
         }
         if let Err(reason) = self.execute(radio, outgoing, code, body) {
@@ -237,10 +244,12 @@ impl Pairing {
         match (self.step, code) {
             (_, code::PAIRING_REQUEST) => {
                 self.start_over();
+                self.trail.add(b'R');
                 self.agree(outgoing, body)?;
                 self.step = Step::PublicKey;
             }
             (Step::PublicKey, code::PAIRING_PUBLIC_KEY) => {
+                self.trail.add(b'K');
                 let (x, y) = body.split_first_chunk().ok_or(Reason::InvalidParameters)?;
                 let phone_public = [reversed(*x), reversed(value(y)?)];
                 let own = self.key_pair.as_ref().ok_or(Reason::Unspecified)?.public;
@@ -257,6 +266,7 @@ impl Pairing {
                 self.step = Step::Random;
             }
             (Step::Random, code::PAIRING_RANDOM) => {
+                self.trail.add(b'N');
                 let exchange = &mut self.exchange;
                 exchange.phone_random = reversed(value(body)?);
                 send(outgoing, code::PAIRING_RANDOM, &[&reversed(exchange.own_random)]);
@@ -268,6 +278,7 @@ impl Pairing {
                 self.step = Step::Check;
             }
             (Step::Check, code::PAIRING_DHKEY_CHECK) => {
+                self.trail.add(b'C');
                 self.exchange.phone_check = Some(reversed(value(body)?));
                 self.answer_check(radio, outgoing);
             }
@@ -331,6 +342,7 @@ impl Pairing {
         send(outgoing, code::PAIRING_DHKEY_CHECK, &[&reversed(check)]);
         exchange.bond.long_term_key = long_term_key;
         self.step = Step::Encryption;
+        self.trail.add(b'S');
     }
 
     /// The key for an encryption that the phone starts. With Secure Connections
@@ -357,6 +369,7 @@ impl Pairing {
     /// The link is encrypted now, which proves that the phone has the key.
     /// Returns true if the phone remembers another table of attributes.
     pub fn encrypted(&mut self, radio: &impl Radio, outgoing: &mut Outgoing) -> bool {
+        self.trail.add(b'F');
         if self.step != Step::Encryption {
             return self.bond(radio).is_some_and(|bond| bond.known_table != TABLE_HASH);
         }
@@ -389,6 +402,7 @@ impl Pairing {
     }
 
     fn fail(&mut self, outgoing: &mut Outgoing, reason: Reason) {
+        self.trail.add_number(b'B', reason as u8);
         send(outgoing, code::PAIRING_FAILED, &[&[reason as u8]]);
         self.start_over();
     }

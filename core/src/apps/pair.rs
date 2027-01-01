@@ -54,6 +54,17 @@ impl App for Pair {
         if code.is_some() || context.settings.is_bluetooth_off || context.is_phone_connected {
             return;
         }
+        let trail = context.platform.pairing_trail();
+        let len = trail.iter().position(|&letter| letter == 0).unwrap_or(trail.len());
+        // First the name, then the trail, as many letters at a time as fit.
+        let page = (context.now / 2500) as usize % (1 + len.div_ceil(5));
+        if let Some(from) = page.checked_sub(1)
+            && let Ok(letters) = core::str::from_utf8(&trail[from * 5..len.min(from * 5 + 5)])
+        {
+            context.canvas.clear();
+            context.canvas.text_centered(Text::new(format_args!("{page}:{letters}")).as_str(), 2, FULL);
+            return;
+        }
         let phase = (context.now / 120) as i32;
         for x in (0..WIDTH as i32).filter(|x| (x - phase) % 4 == 0) {
             context.canvas.set(x, HEIGHT as i32 - 1, 185);

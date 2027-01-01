@@ -192,7 +192,11 @@ impl Connection {
         let Some((&opcode, data)) = pdu.split_first() else { return true };
         match opcode {
             // The connection ends once the acknowledgment has been sent.
-            opcode::LL_TERMINATE_IND => self.is_closing = true,
+            opcode::LL_TERMINATE_IND => {
+                l2cap.pairing.trail.add_number(b't', data.first().map_or(0, |reason| reason >> 4));
+                l2cap.pairing.trail.add_number(b't', data.first().map_or(0, |reason| reason & 15));
+                self.is_closing = true;
+            }
             opcode::LL_CONNECTION_UPDATE_IND => {
                 let Some((timing, offset)) = Timing::parse(data) else { return false };
                 return self.update_at(data.get(9..), Update::Timing(timing, offset));
@@ -209,7 +213,10 @@ impl Connection {
             }
             opcode::LL_VERSION_IND => l2cap.send_ll_control(&VERSION),
             opcode::LL_LENGTH_REQ => self.update_data_length(l2cap, data),
-            opcode::LL_ENC_REQ => return self.start_encryption(radio, l2cap, data),
+            opcode::LL_ENC_REQ => {
+                l2cap.pairing.trail.add(b'E');
+                return self.start_encryption(radio, l2cap, data);
+            }
             opcode::LL_START_ENC_RSP => {
                 // Only the answer to `LL_START_ENC_REQ` is valid.
                 let Some(cipher) = self.cipher.as_mut().filter(|_| l2cap.is_paused) else { return false };

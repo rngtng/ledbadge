@@ -60,7 +60,7 @@ impl Board {
     pub fn pair(&mut self) {
         if let Some(task) = radio::with(|ble, _| ble.take_key_task()) {
             power::use_watchdog(false);
-            let result = curve::calculate(&task);
+            let result = curve::calculate_checked(&task, |letter| radio::with(|ble, _| ble.note(letter)));
             power::use_watchdog(true);
             radio::with(|ble, radio| ble.finish_key_task(radio, result));
         }
@@ -169,7 +169,7 @@ impl Platform for Board {
     }
 
     fn version(&self) -> &str {
-        env!("CARGO_PKG_VERSION")
+        concat!(env!("CARGO_PKG_VERSION"), ".1")
     }
 
     fn flash_read(&self, address: u32, buffer: &mut [u8]) {
@@ -240,6 +240,10 @@ impl Platform for Board {
 
     fn pairing_code(&mut self) -> Option<u32> {
         radio::with(|ble, _| ble.pairing_code())
+    }
+
+    fn pairing_trail(&mut self) -> [u8; badge_ble::TRAIL_LEN] {
+        radio::with(|ble, _| ble.trail())
     }
 
     fn confirm_pairing(&mut self, are_same: bool) {

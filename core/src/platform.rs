@@ -118,6 +118,10 @@ pub trait Platform {
     /// Six digits, while a phone pairs that shows some as well. If they are the
     /// same, nobody is listening in or pretending to be the phone.
     fn pairing_code(&mut self) -> Option<u32>;
+    /// A letter for each step of the last try to pair, then zeros.
+    fn pairing_trail(&mut self) -> [u8; 21] {
+        [0; 21]
+    }
     /// Passes on whether the user has seen the same digits on the phone.
     fn confirm_pairing(&mut self, are_same: bool);
     /// Drops the Bluetooth connection.

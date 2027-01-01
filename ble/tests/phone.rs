@@ -1004,3 +1004,20 @@ fn a_beacon_keeps_its_time_while_it_waits_and_travels() {
     let beacon = Beacon { time, data: [1, 2, 3, 4, 5, 6, 7, 8] };
     assert_eq!(receiver.ble.heard_beacon(&receiver.air), Some((address, beacon)));
 }
+
+/// What the badge shows after a try to pair.
+fn trail_after(confirm: bool, has_wrong_check: bool) -> String {
+    let mut badge = Badge::new(Mode::Pairing);
+    let mut phone = Phone::connect(&mut badge, 0);
+    phone.has_wrong_check = has_wrong_check;
+    let _ = phone.pair(&mut badge, SECURE, confirm);
+    let trail = badge.ble.trail();
+    String::from_utf8(trail.into_iter().take_while(|&letter| letter != 0).collect()).unwrap()
+}
+
+#[test]
+fn the_trail_tells_where_pairing_ended() {
+    assert_eq!(trail_after(true, false), "RKNCYDSEF");
+    assert_eq!(trail_after(false, false), "RKNCTBC");
+    assert_eq!(trail_after(true, true), "RKNCYDBB");
+}
