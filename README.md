@@ -55,6 +55,9 @@ to each other. In the web app under **Film**, choose how many and how they lie, 
 set the gap until lines go on straight from badge to badge. Then send each badge its part: choose the part, connect
 the badge, wait until it is saved, disconnect it and go on with the next.
 
+To start a badge with its part, press its side button while the film runs. Another
+press ends that.
+
 The badges find each other over Bluetooth and keep in step, also after they were
 switched off. For that, Bluetooth has to be on in **Phone**, and no phone or computer
 may be connected over it. After a phone disconnects, the badge waits a quarter of a

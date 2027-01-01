@@ -135,6 +135,11 @@ export function filmView(panel: Leds): HTMLElement {
           { className: "note" },
           "Every badge gets its own part. Choose the part, connect that badge and wait until it is saved. Then disconnect it and go on with the next one. Once no phone or computer is connected over Bluetooth, the badges find each other and play in step.",
         ),
+        h(
+          "p",
+          { className: "note" },
+          "To start the badges with the film, press the side button of each one while it runs.",
+        ),
       );
       return;
     }
