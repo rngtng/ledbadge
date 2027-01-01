@@ -170,7 +170,7 @@ impl Platform for Board {
     }
 
     fn version(&self) -> &str {
-        concat!(env!("CARGO_PKG_VERSION"), ".2")
+        concat!(env!("CARGO_PKG_VERSION"), ".3")
     }
 
     fn flash_read(&self, address: u32, buffer: &mut [u8]) {

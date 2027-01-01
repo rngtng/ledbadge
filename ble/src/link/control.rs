@@ -141,6 +141,15 @@ impl Connection {
             return false;
         }
         let goes_on = self.wait_for_event(radio);
+        // The pause is long enough to encrypt. Phones from Apple ignore a reply that comes only a
+        // little late, and then the same happens in every event until the connection is lost.
+        if let Some(cipher) = self.cipher.as_mut().filter(|cipher| cipher.is_sending) {
+            for (fragment, ahead) in l2cap.upcoming(self.max_payload).into_iter().zip(0..) {
+                if let Some((llid, payload)) = fragment {
+                    cipher.prepare(radio, ahead, llid as u8, payload);
+                }
+            }
+        }
         if !goes_on {
             l2cap.pairing.trail.add(b's');
         }
