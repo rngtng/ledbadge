@@ -10,14 +10,21 @@ function offerBluefy({
 } = {}) {
   const log: string[] = [];
   const answers = Object.assign(new EventTarget(), {
+    async stopNotifications() {
+      log.push("unsubscribe");
+    },
     async startNotifications() {
       log.push("subscribe");
       if (refusals-- > 0) throw reason;
     },
-    async writeValue() {
+    async writeValueWithoutResponse() {
+      throw new Error("A refusal would go unnoticed");
+    },
+    async writeValueWithResponse() {
       if (silences-- <= 0) answers.dispatchEvent(new Event("characteristicvaluechanged"));
     },
   });
+  Object.defineProperty(navigator, "userAgent", { value: "Bluefy/3.9.3", configurable: true });
   const gatt = {
     connected: false,
     async connect() {
@@ -42,6 +49,7 @@ function offerBluefy({
 
 afterEach(() => {
   Reflect.deleteProperty(navigator, "bluetooth");
+  Reflect.deleteProperty(navigator, "userAgent");
 });
 
 const failure = (): Promise<unknown> =>
@@ -64,7 +72,7 @@ test("a refusal as an exception counts like a number", async () => {
 test("success without an answer of the badge is not taken for a connection", async () => {
   const { log } = offerBluefy({ silences: 1 });
   expect(await Bluetooth.choose(() => {})).toBeInstanceOf(Bluetooth);
-  expect(log).toEqual(["filtered", "subscribe", "subscribe"]);
+  expect(log).toEqual(["filtered", "subscribe", "unsubscribe", "subscribe"]);
 });
 
 test("nothing is tried again after the badge has gone", async () => {

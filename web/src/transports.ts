@@ -33,6 +33,22 @@ const PAIRING_TICK_MILLIS = 1000;
 const HELLO = Uint8Array.of(2, 0, 0);
 
 /**
+ * Bluefy on iOS. Older versions have only `writeValue`,
+ * https://github.com/tomquist/hmjs/blob/main/CHANGELOG.md
+ */
+const isBluefy = (requests: BluetoothRemoteGATTCharacteristic): boolean =>
+  /Bluefy/.test(navigator.userAgent) || !("writeValueWithoutResponse" in requests);
+
+/** Writes so that the badge confirms it. Without that, a refusal goes unnoticed. */
+function writeConfirmed(
+  requests: BluetoothRemoteGATTCharacteristic,
+  packet: Uint8Array<ArrayBuffer>,
+): Promise<void> {
+  const method = requests.writeValueWithResponse ?? requests.writeValue;
+  return method.call(requests, packet);
+}
+
+/**
  * Chrome waits in `startNotifications` until the system has paired. Bluefy on iOS does not: it
  * reports the refusal at once, or success although the badge refused. So this asks the badge until
  * it answers.
@@ -44,12 +60,16 @@ async function waitForPairing(
 ): Promise<void> {
   let hasAnswered = false;
   let isAsking = false;
+  let isPaired = false;
   let failure: unknown = new Error("The badge does not answer");
   const ask = async (): Promise<void> => {
     isAsking = true;
     try {
+      // Bluefy may hold a refused subscription for a good one, and only a new one helps.
+      if (isPaired) await answers.stopNotifications();
       await answers.startNotifications();
-      await requests.writeValue(HELLO);
+      await writeConfirmed(requests, HELLO);
+      isPaired = true;
     } catch (error) {
       failure = error;
     }
@@ -222,8 +242,8 @@ export class Bluetooth implements Transport {
       const answers = await service.getCharacteristic(uuid(3));
       step = "pair";
       // The badge refuses this without encryption. The system then pairs with it.
-      if ("writeValueWithoutResponse" in requests) await answers.startNotifications();
-      else await waitForPairing(server, requests, answers);
+      if (isBluefy(requests)) await waitForPairing(server, requests, answers);
+      else await answers.startNotifications();
       return new Bluetooth(device, requests, answers, openCount);
     } catch (error) {
       // A badge that stays connected cannot be found again. A newer attempt goes on.
@@ -233,9 +253,10 @@ export class Bluetooth implements Transport {
   }
 
   send(packet: Uint8Array<ArrayBuffer>): Promise<void> {
-    // Bluefy on iOS has only the older method, https://github.com/tomquist/hmjs/blob/main/CHANGELOG.md
-    const method = this.#requests.writeValueWithoutResponse ?? this.#requests.writeValue;
-    const write = this.#lastWrite.then(() => method.call(this.#requests, packet));
+    const requests = this.#requests;
+    const write = this.#lastWrite.then(() =>
+      isBluefy(requests) ? writeConfirmed(requests, packet) : requests.writeValueWithoutResponse(packet),
+    );
     this.#lastWrite = write.catch(none);
     return write;
   }
