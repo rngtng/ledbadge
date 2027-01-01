@@ -2,12 +2,20 @@ import { afterEach, expect, test } from "bun:test";
 import { Bluetooth, BluetoothError } from "../src/transports.ts";
 
 /** What Bluefy on iOS offers: errors are bare numbers, and it does not wait for the pairing. */
-function offerBluefy({ refusals = 0, choose = async (): Promise<void> => {} } = {}) {
+function offerBluefy({
+  refusals = 0,
+  reason = 2 as unknown,
+  silences = 0,
+  choose = async (): Promise<void> => {},
+} = {}) {
   const log: string[] = [];
   const answers = Object.assign(new EventTarget(), {
     async startNotifications() {
       log.push("subscribe");
-      if (refusals-- > 0) throw 2;
+      if (refusals-- > 0) throw reason;
+    },
+    async writeValue() {
+      if (silences-- <= 0) answers.dispatchEvent(new Event("characteristicvaluechanged"));
     },
   });
   const gatt = {
@@ -46,6 +54,17 @@ test("the link stays open while the user confirms the digits", async () => {
   const { log } = offerBluefy({ refusals: 2 });
   expect(await Bluetooth.choose(() => {})).toBeInstanceOf(Bluetooth);
   expect(log).toEqual(["filtered", "subscribe", "subscribe", "subscribe"]);
+});
+
+test("a refusal as an exception counts like a number", async () => {
+  offerBluefy({ refusals: 1, reason: new DOMException("refused", "NetworkError") });
+  expect(await Bluetooth.choose(() => {})).toBeInstanceOf(Bluetooth);
+});
+
+test("success without an answer of the badge is not taken for a connection", async () => {
+  const { log } = offerBluefy({ silences: 1 });
+  expect(await Bluetooth.choose(() => {})).toBeInstanceOf(Bluetooth);
+  expect(log).toEqual(["filtered", "subscribe", "subscribe"]);
 });
 
 test("nothing is tried again after the badge has gone", async () => {

@@ -26,26 +26,51 @@ export class BluetoothError extends Error {
   }
 }
 
-/** While the user compares the digits, iOS refuses what needs the encryption. */
-const PAIRING_PAUSES_MILLIS = [1000, 1000, 2000, 2000, 3000, 3000, 4000, 4000, 5000, 5000, 5000, 5000];
+/** Long enough to compare the digits and to press the button of the badge. */
+const PAIRING_MILLIS = 60_000;
+const PAIRING_TICK_MILLIS = 1000;
+/** `Command.Hello` with the number 0, which no request of a new `BadgeClient` has. */
+const HELLO = Uint8Array.of(2, 0, 0);
 
 /**
- * The badge refuses this without encryption, and the system then pairs with it. Chrome waits for
- * that. Bluefy reports the refusal at once, so the same has to be tried until the pairing is done.
+ * Chrome waits in `startNotifications` until the system has paired. Bluefy on iOS does not: it
+ * reports the refusal at once, or success although the badge refused. So this asks the badge until
+ * it answers.
  */
-async function subscribe(
+async function waitForPairing(
   gatt: BluetoothRemoteGATTServer,
+  requests: BluetoothRemoteGATTCharacteristic,
   answers: BluetoothRemoteGATTCharacteristic,
 ): Promise<void> {
-  for (const pause of [...PAIRING_PAUSES_MILLIS, null]) {
+  let hasAnswered = false;
+  let isAsking = false;
+  let failure: unknown = new Error("The badge does not answer");
+  const ask = async (): Promise<void> => {
+    isAsking = true;
     try {
       await answers.startNotifications();
-      return;
+      await requests.writeValue(HELLO);
     } catch (error) {
-      if (error instanceof DOMException || pause === null || !gatt.connected) throw error;
-      await new Promise((resolve) => setTimeout(resolve, pause));
-      if (!gatt.connected) throw error;
+      failure = error;
     }
+    isAsking = false;
+  };
+  const onAnswer = (): void => {
+    hasAnswered = true;
+  };
+  answers.addEventListener("characteristicvaluechanged", onAnswer);
+  const end = performance.now() + PAIRING_MILLIS;
+  // Only a change tells that the link is lost, in case the browser does not keep this up to date.
+  const wasConnected = gatt.connected;
+  try {
+    while (!hasAnswered) {
+      if ((wasConnected && !gatt.connected) || performance.now() > end) throw failure;
+      // A request that is still open may be the one that waits for the user.
+      if (!isAsking) void ask();
+      await new Promise((resolve) => setTimeout(resolve, PAIRING_TICK_MILLIS));
+    }
+  } finally {
+    answers.removeEventListener("characteristicvaluechanged", onAnswer);
   }
 }
 
@@ -196,7 +221,9 @@ export class Bluetooth implements Transport {
       const requests = await service.getCharacteristic(uuid(2));
       const answers = await service.getCharacteristic(uuid(3));
       step = "pair";
-      await subscribe(device.gatt, answers);
+      // The badge refuses this without encryption. The system then pairs with it.
+      if ("writeValueWithoutResponse" in requests) await answers.startNotifications();
+      else await waitForPairing(server, requests, answers);
       return new Bluetooth(device, requests, answers, openCount);
     } catch (error) {
       // A badge that stays connected cannot be found again. A newer attempt goes on.
