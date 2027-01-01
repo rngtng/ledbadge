@@ -52,8 +52,9 @@ The badge then also starts with it, until you go back to the name.
 
 Up to four badges can show one film together, side by side, stacked, or upright next
 to each other. In the web app under **Film**, choose how many and how they lie, and
-set the gap until lines go on straight from badge to badge. Then send each badge its part: choose the part, connect
-the badge, wait until it is saved, disconnect it and go on with the next.
+set the gap until lines go on straight from badge to badge. Then connect a badge for each part, several at once or one
+after the other. They keep their names. On a cable, they play in step while you
+change the film.
 
 To start a badge with its part, press its side button while the film runs. Another
 press ends that.

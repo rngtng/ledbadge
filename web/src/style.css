@@ -1144,11 +1144,16 @@ dialog header {
 /* The film on all badges as they lie, a pixel for each LED. */
 .overview {
   display: block;
-  max-width: 100%;
-  max-height: 16rem;
-  width: auto;
-  height: 16rem;
-  object-fit: contain;
-  object-position: left;
+  height: auto;
   image-rendering: pixelated;
+}
+
+/* The badges for the parts of a film. */
+.badges {
+  display: grid;
+  gap: var(--s);
+}
+
+.badges .actions {
+  align-items: center;
 }

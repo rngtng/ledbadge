@@ -4,15 +4,15 @@ import { openConnect, watchUsb } from "./connect.ts";
 import { hop, wakeCreature } from "./creature.ts";
 import { connection, onBadgeButtons, onConnection } from "./device.ts";
 import { byId, hideToast, isPlainClick } from "./dom.ts";
-import { restoreFilm } from "./film.ts";
+import { restoreFilm, shownBytes } from "./film.ts";
 import { growFur } from "./fur.ts";
 import { initHome, refreshHome, showingAtHome } from "./home.ts";
 import { Leds } from "./leds.ts";
 import { loadFonts } from "./name.ts";
-import { type Button, describeError, isNewer } from "./protocol.ts";
+import { type Button, isNewer } from "./protocol.ts";
 import { sceneOf } from "./scenes.ts";
 import { change, hasUserContent, notifyChange, onChange, restore, show, showing, state } from "./state.ts";
-import { type Content, desiredContent, type Known, readStored, Sync } from "./sync.ts";
+import { type Content, describeProgress, desiredContent, type Known, readStored, Sync } from "./sync.ts";
 import { badgeView } from "./view-badge.ts";
 import { addSharedPattern, closePatternEditor, effectsView, isPatternEditorOpen } from "./view-effects.ts";
 import { filmView } from "./view-film.ts";
@@ -35,7 +35,7 @@ await addSharedPattern(panel);
 const views = {
   name: () => nameView(panel),
   effects: () => effectsView(panel, builtInPatterns),
-  film: () => filmView(panel),
+  film: () => filmView(panel, version),
   badge: () => badgeView(version),
 };
 type Tab = keyof typeof views;
@@ -47,10 +47,12 @@ const tabOf = (hash: string): Tab | null => {
 };
 let openTab = tabOf(location.hash);
 
-const contentForPreview = (): Content =>
-  openTab === null
-    ? { ...desiredContent(), showing: showingAtHome() }
-    : desiredContent(openTab === "name" ? pagesFromCurrent() : undefined);
+const contentForPreview = (): Content => {
+  const content = desiredContent(openTab === "name" ? pagesFromCurrent() : undefined);
+  // The connected badge may have another part of the film.
+  if (content.film) content.film = shownBytes();
+  return openTab === null ? { ...content, showing: showingAtHome() } : content;
+};
 const known: Known = factory;
 const preview = new Sync(panel.badge, known, contentForPreview, 0, () => {});
 
@@ -163,15 +165,8 @@ function describeConnection(): string {
       return "Connection lost";
     case "reconnecting":
       return "Reconnecting";
-    case "connected": {
-      const { progress } = connection;
-      if (progress instanceof Error) return `${describeError(progress)}.`;
-      if (typeof progress === "number") return `Sending film, ${Math.floor(progress * 100)} %`;
-      if (progress === "waiting") return "Sending";
-      const isOutdated = isNewer(version, connection.hello.version);
-      // An older firmware stores what it does not know, but cannot show it.
-      return isOutdated ? "Saved. Update your badge to see everything" : "Saved on your badge";
-    }
+    case "connected":
+      return describeProgress(connection.progress, isNewer(version, connection.hello.version));
   }
 }
 

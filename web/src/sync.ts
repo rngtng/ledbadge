@@ -6,7 +6,7 @@
 
 import { filmBytes, filmId } from "./film.ts";
 import { encodeName, type Page } from "./name.ts";
-import { type BadgeClient, Command, RefusedError, StoredObject } from "./protocol.ts";
+import { type BadgeClient, Command, describeError, RefusedError, StoredObject } from "./protocol.ts";
 import { FILM } from "./scenes.ts";
 import { type Showing, showing, state } from "./state.ts";
 
@@ -39,6 +39,14 @@ export type Known = Partial<Stored & { showing: Showing }>;
 
 /** A number is the uploaded share of a film, 0 to 1. */
 export type Progress = "waiting" | "done" | number | Error;
+
+export function describeProgress(progress: Progress, isOutdated: boolean): string {
+  if (progress instanceof Error) return `${describeError(progress)}.`;
+  if (typeof progress === "number") return `Sending film, ${Math.floor(progress * 100)} %`;
+  if (progress === "waiting") return "Sending";
+  // An older firmware stores what it does not know, but cannot show it.
+  return isOutdated ? "Saved. Update your badge to see everything" : "Saved on your badge";
+}
 
 /** The content for a badge with the user's current state. The preview passes the pages in another order. */
 export function desiredContent(pages: readonly Page[] = state.pages): Content {

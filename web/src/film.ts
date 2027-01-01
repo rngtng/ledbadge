@@ -20,7 +20,7 @@ export interface Film {
   layout: Layout;
   /** One for each badge, from left to right or from top to bottom. */
   parts: Uint8Array[];
-  /** The part that the display and the connected badge show, from 0. */
+  /** The part for the badge of device.ts, from 0. */
   place: number;
 }
 
@@ -32,7 +32,19 @@ export function isWide(): boolean {
   return film !== null && film.parts.length > 1;
 }
 
-/** The film for the display and the connected badge. */
+/** The part that the display shows, from 0. */
+export let shownPlace = 0;
+
+export function showPlace(place: number): void {
+  shownPlace = place;
+}
+
+/** The film for the display. */
+export function shownBytes(): Uint8Array | null {
+  return film?.parts[shownPlace] ?? film?.parts[0] ?? null;
+}
+
+/** The film for the badge of device.ts. */
 export function filmBytes(): Uint8Array | null {
   return film?.parts[film.place] ?? null;
 }
@@ -58,6 +70,7 @@ export function restoreFilm(): void {
   const keepsPlace = film !== null;
   film = parseFilm(load(KEY));
   if (keepsPlace && film?.parts[place]) film = { ...film, place };
+  if (!keepsPlace) shownPlace = film?.place ?? 0;
 }
 
 function parseFilm(value: unknown): Film | null {

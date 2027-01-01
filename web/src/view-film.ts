@@ -10,13 +10,26 @@ import {
   positionOf,
   renderClip,
 } from "./clip.ts";
+import { connectPart, hasBluetooth, hasSerial } from "./connect.ts";
+import { disconnect, onConnection } from "./device.ts";
 import { button, choice, h, toast } from "./dom.ts";
-import { DITHERINGS, type Dithering, encodeRow, type Frame, film, setFilm } from "./film.ts";
+import {
+  DITHERINGS,
+  type Dithering,
+  encodeRow,
+  type Frame,
+  film,
+  setFilm,
+  shownPlace,
+  showPlace,
+} from "./film.ts";
 import type { Leds } from "./leds.ts";
 import { WIDTH } from "./panel.ts";
-import { describeError } from "./protocol.ts";
+import { describeError, isNewer } from "./protocol.ts";
+import { hasMember, onRow, progressAt, removeAll, removeBadge, swap, versionAt } from "./row.ts";
 import { FILM } from "./scenes.ts";
 import { change, show, state } from "./state.ts";
+import { describeProgress } from "./sync.ts";
 
 const OPEN_LABEL = "Open picture, GIF or video";
 const MAX_BADGES = 4;
@@ -27,17 +40,15 @@ const DEFAULT_CROP: Crop = { zoom: 1, x: 0.5, y: 0.5, isInverted: false };
 let clip: Clip | null = null;
 let crop = DEFAULT_CROP;
 let dithering: Dithering = "Smooth";
-/** The badges that show the film together, and which of them the display shows. */
+/** The badges that show the film together. */
 let arrangement = ONE_BADGE;
-let place = 0;
 /** The frames for each badge, for the overview. */
 let rendered: Frame[][] = [];
 
 /** `panel` is the large display, on which the user can move the picture. */
-export function filmView(panel: Leds): HTMLElement {
+export function filmView(panel: Leds, version: string): HTMLElement {
   dithering = film?.dithering ?? dithering;
   if (film) arrangement = { ...arrangement, badges: film.parts.length, layout: film.layout };
-  place = film?.place ?? place;
   const settings = h("div", { className: "settings" });
 
   const showFilm = (): void => {
@@ -50,7 +61,9 @@ export function filmView(panel: Leds): HTMLElement {
     if (!clip) return;
     rendered = renderClip(clip, crop, arrangement);
     const parts = encodeRow(rendered, dithering, clip.pace);
-    setFilm({ dithering, layout: arrangement.layout, parts, place });
+    const last = parts.length - 1;
+    showPlace(Math.min(shownPlace, last));
+    setFilm({ dithering, layout: arrangement.layout, parts, place: Math.min(film?.place ?? 0, last) });
     showFilm();
   };
 
@@ -65,7 +78,6 @@ export function filmView(panel: Leds): HTMLElement {
     arrangement = { ...arrangement, ...changes };
     // One badge cannot be above another.
     if (arrangement.badges === 1 && arrangement.layout === "Stacked") arrangement.layout = "Side by side";
-    place = Math.min(place, arrangement.badges - 1);
     if (changes.layout) crop.zoom = startZoom(clip);
     crop.zoom = Math.max(crop.zoom, minZoom(clip));
     makeFilm();
@@ -74,9 +86,7 @@ export function filmView(panel: Leds): HTMLElement {
   };
 
   const setPlace = (next: number): void => {
-    if (!film) return;
-    place = next;
-    setFilm({ ...film, place });
+    showPlace(next);
     showFilm();
   };
 
@@ -129,16 +139,12 @@ export function filmView(panel: Leds): HTMLElement {
     }
     if (arrangement.badges > 1) {
       settings.append(
-        row("This badge", choice("This badge", placeNames(arrangement), place, setPlace)),
+        row("On the display", choice("On the display", placeNames(arrangement), shownPlace, setPlace)),
+        badgeList(placeNames(arrangement), version),
         h(
           "p",
           { className: "note" },
-          "Every badge gets its own part. Choose the part, connect that badge and wait until it is saved. Then disconnect it and go on with the next one. Once no phone or computer is connected over Bluetooth, the badges find each other and play in step.",
-        ),
-        h(
-          "p",
-          { className: "note" },
-          "To start the badges with the film, press the side button of each one while it runs.",
+          "Every badge gets its own part and keeps its name. You can connect several at once, or one after the other. Badges on a cable play in step at once, the others when they are disconnected from Bluetooth. To connect one again that plays its part, hold its top button and open “Name”.",
         ),
       );
       return;
@@ -261,7 +267,10 @@ function overview({ pace }: Clip): HTMLElement {
   const draw = (now: number): void => {
     if (!canvas.isConnected || !context) return;
     const { width, height } = areaOf(arrangement);
-    if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+    if (canvas.width !== width || canvas.height !== height) {
+      Object.assign(canvas, { width, height });
+      canvas.style.width = `min(100%, ${(16 * width) / height}rem)`;
+    }
     const image = context.createImageData(width, height);
     rendered.forEach((frames, badge) => {
       const frame = frames[Math.floor(now / pace.frameMillis) % frames.length];
@@ -277,6 +286,77 @@ function overview({ pace }: Clip): HTMLElement {
   };
   requestAnimationFrame(draw);
   return canvas;
+}
+
+/** Lets the user connect a badge for each part and shows how far it is. `version` is that of the bundled firmware. */
+function badgeList(names: readonly string[], version: string): HTMLElement {
+  const list = h("div", { className: "badges" });
+  let shown = "";
+  let states: HTMLElement[] = [];
+  const connectButtons = (name: string, at: number): HTMLElement[] => {
+    const connectButton = (label: string, by: "bluetooth" | "usb"): HTMLElement => {
+      const result = button(label, "", () => void connectPart(by, at));
+      result.ariaLabel = `Connect ${name} by ${label}`;
+      return result;
+    };
+    return [
+      ...(hasSerial ? [connectButton("USB", "usb")] : []),
+      ...(hasBluetooth ? [connectButton("Bluetooth", "bluetooth")] : []),
+    ];
+  };
+  const refresh = (): void => {
+    const progress = names.map((_, at) => progressAt(at));
+    // The buttons stay as they are while only the progress changes, or they would lose the focus.
+    const connected = progress.map((one) => one !== null);
+    if (shown !== String(connected)) {
+      shown = String(connected);
+      states = names.map(() => h("span", { role: "status" }));
+      const rows = names.map((name, at) => {
+        const next = names[at + 1];
+        const canSwap = next !== undefined && (connected[at] || connected[at + 1]);
+        return row(
+          name,
+          h(
+            "div",
+            { className: "actions" },
+            ...(connected[at] ? [button("Disconnect", "quiet", () => leave(at))] : connectButtons(name, at)),
+            ...(canSwap ? [button(`Swap with ${next}`, "quiet", () => swap(at, at + 1))] : []),
+            states[at] ?? "",
+          ),
+        );
+      });
+      const all = connected.filter(Boolean).length > 1;
+      list.replaceChildren(...rows, ...(all ? [button("Disconnect all", "quiet", leaveAll)] : []));
+    }
+    progress.forEach((one, at) => {
+      const state = states[at];
+      if (state)
+        state.textContent =
+          one === null
+            ? ""
+            : one === "reconnecting"
+              ? "Reconnecting"
+              : describeProgress(one, isNewer(version, versionAt(at)));
+    });
+  };
+  const leave = (at: number): void => {
+    if (hasMember(at)) removeBadge(at);
+    else disconnect();
+  };
+  const leaveAll = (): void => {
+    removeAll();
+    disconnect();
+  };
+  refresh();
+  let wasInPage = false;
+  const update = (): void => {
+    wasInPage ||= list.isConnected;
+    // Something can change before the list is in the page for the first time.
+    if (list.isConnected || !wasInPage) refresh();
+    else for (const stop of stops) stop();
+  };
+  const stops = [onRow(update), onConnection(update)];
+  return list;
 }
 
 function row(label: string, control: HTMLElement): HTMLElement {
